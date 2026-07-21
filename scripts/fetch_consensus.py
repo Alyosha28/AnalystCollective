@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from dataclasses import dataclass
 from datetime import date
@@ -43,10 +44,14 @@ class ConsensusData:
     fetch_date: str
     revenue_estimates: tuple   # (fy0_mean, fy1_mean, ...) in $M
     eps_estimates: tuple       # (fy0_eps, fy1_eps, ...) in reporting currency / share
+    revenue_periods: tuple = ()
+    eps_periods: tuple = ()
     ebitda_estimates: Optional[tuple] = None  # trailing EBITDA in $M (yfinance does not carry forward EBITDA)
     target_price: Optional[float] = None      # mean analyst price target
     num_analysts: int = 0
     source: str = "yfinance"
+    status: str = "available"
+    warnings: tuple = ()
 
     @property
     def has_data(self) -> bool:
@@ -73,9 +78,58 @@ class DeviationAnalysis:
 # extraction helpers (yfinance internals)
 # ---------------------------------------------------------------------------
 
-def _extract_revenue_estimates(t, info: dict) -> list:
+def _period_kind(label) -> str:
+    normalized = str(label or "").strip().lower()
+    if re.search(r"(?:^|[^a-z])(?:fy|[+-]?\d*y|20\d{2}|year|annual)", normalized):
+        return "annual"
+    if re.search(r"(?:^|[^a-z])(?:fq|[+-]?\d*q|quarter)", normalized):
+        return "quarterly"
+    return "unknown"
+
+
+def _period_order(label) -> int | None:
+    """Map provider period labels to forecast order (0y, +1y, FY2027, ...)."""
+    normalized = str(label or "").strip().lower().replace(" ", "")
+    if normalized in {"current", "currentyear", "thisyear", "fy0"}:
+        return 0
+    if normalized in {"next", "nextyear", "fy1"}:
+        return 1
+    relative = re.fullmatch(r"(?:fy)?([+-]?\d+)y?", normalized)
+    if relative:
+        return int(relative.group(1))
+    fiscal_year = re.fullmatch(r"fy(\d{4})", normalized)
+    if fiscal_year:
+        return int(fiscal_year.group(1))
+    calendar_year = re.fullmatch(r"(20\d{2})", normalized)
+    if calendar_year:
+        return int(calendar_year.group(1))
+    return None
+
+
+def _select_annual(records: list[tuple[str, float]]) -> list[tuple[str, float]]:
+    annual = [record for record in records if _period_kind(record[0]) == "annual"]
+    if annual:
+        ordered = sorted(
+            enumerate(annual),
+            key=lambda pair: (
+                _period_order(pair[1][0]) is None,
+                _period_order(pair[1][0]) if _period_order(pair[1][0]) is not None else 0,
+                pair[0],
+            ),
+        )
+        nonhistorical = [
+            record for _, record in ordered
+            if _period_order(record[0]) is None or _period_order(record[0]) >= 0
+        ]
+        return nonhistorical[:2]
+    if any(_period_kind(label) == "quarterly" for label, _ in records):
+        return []
+    return records[:2]
+
+
+def _extract_revenue_estimates(t, info: dict, with_periods: bool = False, diagnostics: list[str] | None = None):
     """Return [fy0_rev_m, fy1_rev_m, ...] in $M, or empty list."""
-    estimates: list = []
+    records: list[tuple[str, float]] = []
 
     # -- primary: yfinance revenue_estimates (DataFrame, dict, or list depending on version)
     try:
@@ -83,78 +137,73 @@ def _extract_revenue_estimates(t, info: dict) -> list:
         if raw is not None:
             if hasattr(raw, "iterrows"):
                 # pandas DataFrame with columns: avg, low, high, numberOfAnalysts, year, growth
-                for _, row in raw.iterrows():
+                for label, row in raw.iterrows():
                     avg = row.get("avg")
                     if avg is not None and float(avg) > 0:
-                        estimates.append(round(float(avg) / 1e6, 1))
+                        records.append((str(label), round(float(avg) / 1e6, 1)))
             elif isinstance(raw, dict):
                 # older yfinance dict format
-                for _k in sorted(raw.keys()):
-                    v = raw[_k]
+                for _k, v in raw.items():
                     if isinstance(v, (int, float)) and float(v) > 0:
-                        estimates.append(round(float(v) / 1e6, 1))
+                        records.append((str(_k), round(float(v) / 1e6, 1)))
             elif isinstance(raw, (list, tuple)):
                 for item in raw:
                     if isinstance(item, dict) and item.get("avg"):
-                        estimates.append(round(float(item["avg"]) / 1e6, 1))
-            if estimates:
-                return estimates[:2]
-    except Exception:
-        pass
+                        label = item.get("period") or item.get("year") or "unknown"
+                        records.append((str(label), round(float(item["avg"]) / 1e6, 1)))
+            selected = _select_annual(records)
+            if selected:
+                values = [value for _, value in selected]
+                periods = [label for label, _ in selected]
+                return (values, periods) if with_periods else values
+    except Exception as exc:
+        if diagnostics is not None:
+            diagnostics.append(f"revenue_estimates extraction failed: {exc}")
 
-    # -- fallback: compound info["totalRevenue"] by info["revenueGrowth"]
-    base_rev = info.get("totalRevenue")
-    if base_rev is not None and float(base_rev) > 0:
-        base_m = float(base_rev) / 1e6
-        growth = info.get("revenueGrowth")
-        if growth is not None and float(growth) != 0:
-            fy0 = round(base_m * (1.0 + float(growth)), 1)
-            estimates.append(fy0)
-            # guess fy1 conservatively at the same growth rate
-            estimates.append(round(fy0 * (1.0 + float(growth)), 1))
-        else:
-            estimates.append(round(base_m, 1))
-
-    return estimates
+    # Do not synthesize "consensus" from trailing revenue and a growth field.
+    # Missing provider estimates are missing data, not permission to invent a
+    # second source class under the same label.
+    return ([], []) if with_periods else []
 
 
-def _extract_eps_estimates(t, info: dict) -> list:
+def _extract_eps_estimates(t, info: dict, with_periods: bool = False, diagnostics: list[str] | None = None):
     """Return [fy0_eps, fy1_eps, ...] in reporting currency / share, or empty list."""
-    estimates: list = []
+    records: list[tuple[str, float]] = []
 
     # -- primary: yfinance earnings_estimates (DataFrame / dict)
     try:
         raw = t.earnings_estimates
         if raw is not None:
             if hasattr(raw, "iterrows"):
-                for _, row in raw.iterrows():
+                for label, row in raw.iterrows():
                     avg = row.get("avg")
                     if avg is not None and float(avg) != 0:
-                        estimates.append(round(float(avg), 2))
+                        records.append((str(label), round(float(avg), 2)))
             elif isinstance(raw, dict):
-                for _k in sorted(raw.keys()):
-                    v = raw[_k]
+                for _k, v in raw.items():
                     if isinstance(v, (int, float)):
-                        estimates.append(round(float(v), 2))
+                        records.append((str(_k), round(float(v), 2)))
             elif isinstance(raw, (list, tuple)):
                 for item in raw:
                     if isinstance(item, dict) and item.get("avg") is not None:
-                        estimates.append(round(float(item["avg"]), 2))
-            if estimates:
-                return estimates[:2]
-    except Exception:
-        pass
+                        label = item.get("period") or item.get("year") or "unknown"
+                        records.append((str(label), round(float(item["avg"]), 2)))
+            selected = _select_annual(records)
+            if selected:
+                values = [value for _, value in selected]
+                periods = [label for label, _ in selected]
+                return (values, periods) if with_periods else values
+    except Exception as exc:
+        if diagnostics is not None:
+            diagnostics.append(f"earnings_estimates extraction failed: {exc}")
 
-    # -- fallback: info dict forwardEps
+    # -- provider point estimate: info dict forwardEps
     fwd = info.get("forwardEps")
     if fwd is not None and float(fwd) != 0:
-        estimates.append(round(float(fwd), 2))
-        # try for a second year via long-term growth
-        ltg = info.get("longTermGrowth") or info.get("earningsGrowth")
-        if ltg is not None:
-            estimates.append(round(estimates[0] * (1.0 + float(ltg)), 2))
+        values = [round(float(fwd), 2)]
+        return (values, ["forward"]) if with_periods else values
 
-    return estimates
+    return ([], []) if with_periods else []
 
 
 def _extract_ebitda_estimates(t, info: dict) -> list:
@@ -200,15 +249,17 @@ def fetch_consensus(ticker: str) -> ConsensusData:
             revenue_estimates=(),
             eps_estimates=(),
             source="yfinance (not installed)",
+            status="unavailable",
         )
 
     # --- fetch ---
     try:
         t = yf.Ticker(ticker)
         info = t.info or {}
+        diagnostics: list[str] = []
 
-        rev = _extract_revenue_estimates(t, info)
-        eps = _extract_eps_estimates(t, info)
+        rev, rev_periods = _extract_revenue_estimates(t, info, with_periods=True, diagnostics=diagnostics)
+        eps, eps_periods = _extract_eps_estimates(t, info, with_periods=True, diagnostics=diagnostics)
         ebitda = _extract_ebitda_estimates(t, info)
 
         # target price -- try info dict first, then analyst_price_targets attr
@@ -221,20 +272,25 @@ def fetch_consensus(ticker: str) -> ConsensusData:
                 apt = t.analyst_price_targets
                 if apt is not None:
                     target_price = float(apt.get("mean") or apt.get("current") or 0) or None
-            except Exception:
-                pass
+            except Exception as exc:
+                diagnostics.append(f"analyst_price_targets extraction failed: {exc}")
 
         num_analysts = int(info.get("numberOfAnalystOpinions", 0) or 0)
 
+        status = "available" if rev or eps else "empty"
         return ConsensusData(
             ticker=ticker.upper(),
             fetch_date=today,
             revenue_estimates=tuple(rev),
             eps_estimates=tuple(eps),
+            revenue_periods=tuple(rev_periods),
+            eps_periods=tuple(eps_periods),
             ebitda_estimates=tuple(ebitda) if ebitda else None,
             target_price=target_price,
             num_analysts=num_analysts,
             source="yfinance",
+            status=status,
+            warnings=tuple(diagnostics),
         )
 
     except Exception as exc:
@@ -244,6 +300,8 @@ def fetch_consensus(ticker: str) -> ConsensusData:
             revenue_estimates=(),
             eps_estimates=(),
             source=f"yfinance (error: {exc})",
+            status="error",
+            warnings=(str(exc),),
         )
 
 
@@ -392,6 +450,8 @@ def _main(argv: list[str] | None = None) -> int:
                     help="path to a ValuationInputs JSON; if given, run deviation analysis")
     ap.add_argument("--json", action="store_true",
                     help="emit machine-readable JSON instead of a human summary")
+    ap.add_argument("--allow-empty", action="store_true",
+                    help="return success when provider data is empty/unavailable")
     args = ap.parse_args(argv)
 
     ticker = args.ticker.strip().upper()
@@ -404,11 +464,13 @@ def _main(argv: list[str] | None = None) -> int:
 
     # --- deviation analysis (if assumptions provided) -----------------------
     deviation: Optional[DeviationAnalysis] = None
+    deviation_error: Optional[str] = None
     if args.assumptions:
         try:
             our = load_inputs(args.assumptions)
             deviation = analyze_deviation(consensus, our)
         except Exception as exc:
+            deviation_error = str(exc)
             sys.stderr.write(f"# Could not load/analyze assumptions: {exc}\n")
 
     # --- output ------------------------------------------------------------
@@ -417,12 +479,16 @@ def _main(argv: list[str] | None = None) -> int:
             "ticker": consensus.ticker,
             "fetch_date": consensus.fetch_date,
             "source": consensus.source,
+            "status": consensus.status,
             "revenue_estimates": list(consensus.revenue_estimates),
+            "revenue_periods": list(consensus.revenue_periods),
             "eps_estimates": list(consensus.eps_estimates),
+            "eps_periods": list(consensus.eps_periods),
             "ebitda_estimates": (list(consensus.ebitda_estimates)
                                  if consensus.ebitda_estimates else None),
             "target_price": consensus.target_price,
             "num_analysts": consensus.num_analysts,
+            "warnings": list(consensus.warnings),
         }
         if deviation is not None:
             output["deviation"] = {
@@ -432,18 +498,27 @@ def _main(argv: list[str] | None = None) -> int:
                 "summary": deviation.summary,
                 "flags": list(deviation.flags),
             }
+        if deviation_error is not None:
+            output["deviation_error"] = deviation_error
         print(json.dumps(output, indent=2))
+        if deviation_error is not None:
+            return 2
+        if consensus.status != "available" and not args.allow_empty:
+            return 3
         return 0
 
     # --- human-readable output ---------------------------------------------
     print(f"Consensus: {consensus.ticker}  (fetched {consensus.fetch_date})")
     print(f"  Source:       {consensus.source}")
+    print(f"  Status:       {consensus.status}")
     print(f"  Analysts:     {consensus.num_analysts}")
+    for warning in consensus.warnings:
+        print(f"  Warning:      {warning}")
     print(f"  Target price: {consensus.target_price:.2f}" if consensus.target_price
           else "  Target price: n/a")
-    print(f"  Revenue ests ($M): {list(consensus.revenue_estimates)}"
+    print(f"  Revenue ests ($M): {list(zip(consensus.revenue_periods, consensus.revenue_estimates))}"
           if consensus.revenue_estimates else "  Revenue ests: n/a")
-    print(f"  EPS ests:          {list(consensus.eps_estimates)}"
+    print(f"  EPS ests:          {list(zip(consensus.eps_periods, consensus.eps_estimates))}"
           if consensus.eps_estimates else "  EPS ests: n/a")
     if consensus.ebitda_estimates:
         print(f"  EBITDA trailing ($M): {consensus.ebitda_estimates[0]:,.0f}")
@@ -461,6 +536,10 @@ def _main(argv: list[str] | None = None) -> int:
     elif not args.assumptions:
         print("(pass --assumptions <path.json> to compare against your model)")
 
+    if deviation_error is not None:
+        return 2
+    if consensus.status != "available" and not args.allow_empty:
+        return 3
     return 0
 
 

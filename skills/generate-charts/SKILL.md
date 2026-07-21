@@ -1,19 +1,18 @@
 ---
-name: equity-research-analyst/generate-charts
+name: generate-charts
 description: >
   Render publication-grade equity research charts from the valuation engine's JSON
   outputs. Produces 12 chart types with consistent theming, full CJK font support,
   and SVG-primary/PNG-fallback output. Called after run-valuation, before write-report
   if charts are referenced inline, or after write-report for final rendering.
   Supports per-report theme customization via YAML config.
-license: MIT
 ---
 
 # Generate Charts
 
-**Pipeline position:** Called after `/run-valuation` (STEP 6) and typically before
-`/write-report` (STEP 8). Charts may also be regenerated during `/generate-pdf`
-(STEP 9) if layout or resolution adjustments are needed.
+**Pipeline stage:** `charts`. Called after `run-valuation` and before
+`write-report`; charts may be regenerated during `generate-pdf` if layout or
+resolution adjustments are needed.
 
 This sub-skill consumes the engine's JSON outputs and produces every chart in the
 report. It never recomputes a valuation -- it only visualises numbers the engine
@@ -21,7 +20,7 @@ already produced, so a chart can never disagree with the report's arithmetic.
 
 ## Shared publishing contract
 
-Read `references/publishing-contract.md` when a report is being produced or
+Read `../../references/publishing-contract.md` when a report is being produced or
 refreshed. The chart `lang` must equal the report `report_lang`.
 
 For Chinese reports:
@@ -86,7 +85,7 @@ For Chinese reports:
 /generate-charts reads an output-manifest.json produced by /run-valuation:
   {
     "ticker": "0700.HK",
-    "output_dir": "figs/0700",
+    "output_dir": "figs",
     "charts": [
       {"kind": "montecarlo",   "in": "engine/mc.json",    "name": "montecarlo"},
       {"kind": "breakeven",    "in": "engine/be.json",    "name": "breakeven"},
@@ -106,21 +105,24 @@ For Chinese reports:
   }
 ```
 
-All 12 chart kinds are supported; the manifest specifies which subset to render.
-At minimum, the 5 existing kinds (montecarlo, football, breakeven, tornado, terminal)
-are always produced. The 7 new kinds are rendered when their input JSON is available.
+The manifest specifies the applicable subset and carries an explicit coverage
+profile. `full_initiation` requires DCF, Monte Carlo, and breakeven inputs;
+`focused_valuation`, `refresh`, and `draft` use smaller profiles. Use
+`--required-slots` when the archetype requires comps, SOTP-derived, strategic,
+or other specific charts. Missing applicable required inputs make coverage
+incomplete and block the chart/PDF Type-A gate.
 
 ### CLI interface
 
 ```bash
 # Single chart (backward-compatible with current charts.py API)
-python scripts/charts.py --kind montecarlo --in engine/mc.json --out figs/ --lang zh-CN
+python skills/generate-charts/scripts/charts.py --kind montecarlo --in engine/mc.json --out figs/ --lang zh-CN
 
 # Batch from manifest (primary mode)
-python scripts/charts.py --manifest output-manifest.json
+python skills/generate-charts/scripts/charts.py --manifest output-manifest.json
 
 # With explicit theme override
-python scripts/charts.py --manifest output-manifest.json --theme goldman
+python skills/generate-charts/scripts/charts.py --manifest output-manifest.json --theme goldman
 ```
 
 ---
@@ -982,18 +984,18 @@ as the accent) without creating a new theme file.
 ### File naming convention
 
 ```
-figs/{TICKER}/{TICKER}_{chart_kind}.{ext}
+figs/{TICKER}_{chart_kind}.{ext}
 
 Examples:
-  figs/0700/0700_montecarlo.svg
-  figs/0700/0700_montecarlo.png
-  figs/0700/0700_football.svg
-  figs/0700/0700_football.png
-  figs/NVDA/NVDA_roic_spread.svg
-  figs/NVDA/NVDA_roic_spread.png
+  figs/0700_montecarlo.svg
+  figs/0700_montecarlo.png
+  figs/0700_football.svg
+  figs/0700_football.png
+  figs/NVDA_roic_spread.svg
+  figs/NVDA_roic_spread.png
 
-Sub-directory per ticker prevents cross-company file collisions
-when running multiple valuations in a session.
+Ticker-prefixed filenames prevent cross-company collisions while preserving the
+single flat path contract used by report lint and PDF rendering.
 ```
 
 ---
@@ -1013,7 +1015,7 @@ styling preferences.
   "$schema": "generate-charts manifest v1",
   "ticker": "string (e.g., '0700.HK', 'NVDA')",
   "company_name": "string (e.g., 'Tencent Holdings Ltd.')",
-  "output_dir": "string (e.g., 'figs/0700')",
+  "output_dir": "figs",
   "lang": "string (zh-CN | ja-JP | ko-KR | en-US)",
   "theme": "string (default | goldman | ms | cjk)",
   "theme_overrides": {},
@@ -1043,11 +1045,13 @@ The sub-skill produces:
   "lang": "zh-CN",
   "cjk_font": "Noto Sans SC",
   "cjk_font_available": true,
+  "required": ["0700.HK_montecarlo"],
+  "optional": [],
   "files": [
     {
       "kind": "montecarlo",
-      "svg": "figs/0700/0700_montecarlo.svg",
-      "png": "figs/0700/0700_montecarlo.png",
+      "svg": "figs/0700.HK_montecarlo.svg",
+      "png": "figs/0700.HK_montecarlo.png",
       "title": "Intrinsic value distribution — Monte Carlo (N=20,000 trials)",
       "width": 7.0,
       "height": 4.2
@@ -1060,8 +1064,8 @@ The sub-skill produces:
 
 | Consumer | What it reads | How it uses it |
 |----------|--------------|----------------|
-| `/write-report` | PNG files | `![](figs/0700/0700_montecarlo.png)` in Markdown |
-| `/generate-pdf` | SVG files | `<img src="figs/0700/0700_montecarlo.svg">` for vector embed |
+| `/write-report` | PNG files | `![](figs/0700.HK_montecarlo)` in Markdown |
+| `/generate-pdf` | SVG files | resolves `figs/0700.HK_montecarlo.svg` for vector embed |
 | `/self-audit` | `chart-index.json` | Verifies all declared charts were generated |
 | `/refresh-valuation` | `output-manifest.json` | Re-runs only charts whose source JSON changed |
 
@@ -1182,7 +1186,7 @@ def render(data: dict, out_dir: str, *, name: str = "montecarlo",
 | Theme YAML parse error | Low | Validate on load; fall back to hardcoded defaults |
 | Backward-incompatible JSON schema change | Low | Version the schema; new charts accept v1, old charts unchanged |
 | PGF/XeLaTeX not available | Medium (Windows) | PGF path is optional; Agg backend is the always-available default |
-| Chart file conflicts between runs | Low | `output_dir` is ticker-scoped; overwrite is safe |
+| Chart file conflicts between runs | Low | Flat `figs/` uses ticker-prefixed stems; overwrite is scoped to that ticker |
 
 ---
 

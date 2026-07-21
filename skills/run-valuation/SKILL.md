@@ -1,22 +1,26 @@
 ---
-name: equity-research-analyst/run-valuation
+name: run-valuation
 description: >
   Execute the Python valuation engine suite on the assumptions file: DCF, Monte Carlo,
-  breakeven, reverse DCF, comps, and (if applicable) SOTP or financials. Produces all
-  numerical outputs for the report. Step 6 of Mode A.
-license: MIT
+  breakeven, reverse DCF, comps, and (if applicable) SOTP, financials, cyclicals,
+  or strategic value bridges. Require validated assumptions, provenance, and
+  market snapshot before representing a formal target.
 ---
 
 # Run Valuation
 
-**Pipeline position:** STEP 6 of Mode A. Consumes the `assumptions.json` from step 5.
+**Pipeline stage:** `valuation`. Consumes the validated `assumptions` output.
 Runs the full engine suite and collects all numerical outputs.
 
 ## Input
-- `assumptions.json` from step 5 (path to file)
-- `cyclical_inputs.json` from step 5 when archetype is Cyclical
-- Current stock price (for Monte Carlo percentile, breakeven, reverse DCF)
-- Archetype from step 1 (determines which scripts to run)
+- Engine-valid `assumptions.json`
+- Validated `TICKER_research_package.json` with assumption lineage and readiness
+- `cyclical_inputs.json` when archetype is Cyclical
+- Timestamped current stock price and currency from the market snapshot
+- Archetype from `classify`
+- `strategic_value_input.json` when the thesis invokes national strategy,
+  critical infrastructure, supply-chain security, policy support, or other
+  shareholder-capturable strategic value claims
 
 ## Engine execution matrix
 
@@ -28,13 +32,18 @@ Runs the full engine suite and collects all numerical outputs.
 | Young | `dcf_valuation.py`, `monte_carlo.py`, `breakeven.py` | value with/without failure branch |
 | Mature | `dcf_valuation.py`, `breakeven.py`, `reverse_dcf.py` | near-term cash dominated value |
 | Holding-co | `sotp.py`, `dcf_valuation.py` (core only), `comps.py` | SOTP bridge, stub multiple |
+| Strategic overlay | `strategic_value.py` | commercial value + shareholder-capturable strategic value - strategic obligations; national externalities disclosed outside target |
 
 ## Execution commands
 
 ```bash
-cd scripts/
+cd ../../scripts/
 
-# Core DCF
+# Hard precondition for every archetype: exact model/register cross-check
+python validate_research_package.py ../PATH/TICKER_research_package.json --assumptions ../PATH/TICKER_model.json
+
+# Intrinsic-DCF archetypes only
+python validate_assumptions.py ../PATH/assumptions.json
 python dcf_valuation.py ../PATH/assumptions.json
 python dcf_valuation.py ../PATH/assumptions.json --json > dcf_result.json
 
@@ -56,20 +65,29 @@ python reverse_dcf.py ../PATH/assumptions.json --price CURRENT_PRICE --solve-for
 # Comps
 python comps.py ../PATH/comps.json
 
-# Charts (generate from JSON outputs)
-python charts.py --kind montecarlo --in mc.json --out ../figs/
-python charts.py --kind football --in football.json --out ../figs/
+# After all applicable valuation/durability/triangulation outputs exist, the
+# separate charts stage builds one explicit coverage manifest. Full initiation:
+python build_manifest.py -d ../PATH/engine --ticker TICKER --company "COMPANY" --valuation-date YYYY-MM-DD --coverage-profile full_initiation -o ../PATH/output-manifest.json
+# Financial/SOTP/strategic variants use --required-slots with their applicable inputs.
 
 # Financials variant
 python financial_valuation.py ../PATH/financials.json
 
 # SOTP variant
 python sotp.py ../PATH/sotp.json
+
+# Strategic value bridge (when applicable)
+python strategic_value.py ../PATH/TICKER_strategic_value_input.json --out ../PATH/TICKER_strategic_value.json
+# Include strategic_value in the later manifest --required-slots profile so the
+# canonical chart runner and PDF index cannot omit it.
 ```
 
 ## What you produce
 
 A **valuation results package** containing:
+
+If `underwriting_status` is `preliminary`, results remain exploratory and must not
+be represented as a formal target/rating until readiness blockers clear.
 
 1. **Intrinsic value**
    - Value per share (base case)
@@ -104,6 +122,22 @@ A **valuation results package** containing:
    - Football field chart (valuation range comparison)
    - Breakeven heatmap (optional)
    - For cyclicals: commodity price deck, cost-curve position, cycle-position dashboard, and mid-cycle valuation bridge when `TICKER_cyclical_valuation.json` exists
+   - Strategic value bridge when `TICKER_strategic_value.json` exists
+
+7. **Strategic value bridge** (if applicable)
+   - Commercial value per share
+   - Shareholder-capturable strategic value per share
+   - Strategic obligation discount per share
+   - Strategic-adjusted value per share
+   - National/social externality shadow value excluded from the target price
+   - Capture ratio when the externality is quantified:
+     `shareholder-capturable strategic value / (shareholder-capturable strategic value + national externality shadow value)`
+
+For national/social externalities, quantify only through the strategic-value
+input schema's `externality_model`: `avoided_loss`, `replacement_cost`,
+`tail_insurance`, `shadow_price`, or `composite`. If no standalone externality
+model exists, use `method: "unquantified"` or `value_per_share: 0`, state that
+the item is qualitative only, and do not report a capture ratio.
 
 ## Output format
 
@@ -149,8 +183,8 @@ A **valuation results package** containing:
   names; note the gap as information
 
 ## Integration notes
-- All numerical outputs feed `/durability-check` (step 7) and `/triangulate` (step 8)
-- The results summary is used verbatim in `/write-report` (step 9)
+- All numerical outputs feed `durability-check` and `triangulate`
+- The results summary feeds `write-report` under the validated release posture
 - Charts are embedded in the final report and PDF
 - JSON outputs are preserved for reproducibility
 
@@ -175,6 +209,9 @@ A **valuation results package** containing:
 - [ ] **Breakeven table:** 2-variable table (Y10 rev × margin) with cells that reach
   price marked. Missing → REVISE.
 - [ ] **JSON outputs saved:** For chart generation and reproducibility.
+- [ ] **Strategic claims bridged:** If the thesis invokes national strategy,
+  `strategic_value.py` ran and the summary separates shareholder capture,
+  externalities, and obligations. Missing → REVISE.
 
 ### Common failure modes
 - Monte Carlo run with too few trials (noise-dominated distribution)
@@ -182,6 +219,7 @@ A **valuation results package** containing:
 - MoS band missing (most common — extract from MC output)
 - Reverse DCF results not compared to base case (just numbers, no interpretation)
 - Charts not generated (no PNG/SVG output)
+- Strategic premium added directly to target price without a transmission channel
 
 ### Verdict thresholds
 - **PASS:** All scripts executed, all summary stats present, charts generated.
@@ -196,3 +234,5 @@ A **valuation results package** containing:
 - [ ] MoS buy-band is extracted from Monte Carlo output
 - [ ] Reverse DCF results are compared to base case
 - [ ] JSON outputs saved for chart generation
+- [ ] If strategic value is claimed, strategic value bridge output is saved and
+      externalities are excluded from the target price

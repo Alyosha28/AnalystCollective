@@ -60,6 +60,12 @@
       "prompt": "帮我给 Visa 估值，它是金融股，是不是该用你那个银行的股权模型？",
       "expected_output": "Triggers PRODUCE mode but CORRECTLY REJECTS the financials equity engine via the Mode A step-0 mis-classification test: Visa is a card NETWORK that earns a fee/take-rate on payment flow, not a spread or underwriting result on its own balance sheet, so it is a capital-light OPERATING company valued with the DEFAULT FCFF engine (dcf_valuation.py), not financial_valuation.py. Explains the distinction (a network/exchange/rating-agency/asset-manager is not a bank) per references/playbook-financials.md section 1, then proceeds with the standard four-driver intrinsic valuation.",
       "files": []
+    },
+    {
+      "id": 11,
+      "prompt": "紫金矿业这种关键矿产平台是不是不能只按周期股看？帮我把国家战略价值、关键矿产安全和海外资源获取期权也纳入估值，但不要拍脑袋加战略溢价。",
+      "expected_output": "Triggers PRODUCE mode with the CYCLICAL/COMMODITY archetype plus the strategic-value overlay. It should still normalize commodity prices through the cycle, but also read references/strategic-value.md, build TICKER_strategic_value_input.json, run strategic_value.py, render strategic_value_bridge, and write a section separating shareholder-capturable strategic value (cash flow/WACC/option/distribution transmission), strategic obligations/policy constraints, and national externalities explicitly excluded from the target price.",
+      "files": []
     }
   ]
 }

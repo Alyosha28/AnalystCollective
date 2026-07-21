@@ -1,29 +1,35 @@
 ---
-name: equity-research-analyst/write-report
+name: write-report
 description: >
   Compose the final equity research report in Damodaran-style investor-facing prose.
   Consumes all prior analyses and produces a ~3,500–5,000 word long-form document.
-  Governed by report-voice.md — no second person, no emoji, no AI-answer tells.
-  Step 9 of Mode A.
-license: MIT
+  Governed by ../../references/report-voice.md — no second person, no emoji, no AI-answer tells.
+  Adapts rating, target, and disclosures to validated readiness and circulation mode.
 ---
 
 # Write Report
 
-**Pipeline position:** STEP 9 of Mode A. Consumes ALL prior steps. Produces the
+**Pipeline stage:** `report`. Consumes all applicable prior stages. Produces the
 final research report — the deliverable.
 
 ## Input
-- All prior step outputs: archetype (1), industry (2), company (3), theme (4),
-  assumptions (5), valuation results (6), durability (7), triangulation (8)
-- Publishing contract: `references/publishing-contract.md`
-- Output templates: `references/output-templates.md`
-- Style guide: `references/report-voice.md`
-- Worked example: `templates/report.example.md`
+- Applicable outputs from `classify`, `industry`, `theme`, `company`,
+  `assumptions`, `valuation`, `durability`, and `triangulation`
+- Validated `TICKER_research_package.json`, including `underwriting_status`,
+  `circulation_status`, and `disclosure_mode`
+- Publishing contract: `../../references/publishing-contract.md`
+- Output templates: `../../references/output-templates.md`
+- Research package contract: `../../references/research-package-contract.md`
+- Style guide: `../../references/report-voice.md`
+- Strategic value guide: `../../references/strategic-value.md` when the thesis invokes
+  national strategy, critical infrastructure, supply-chain security, policy
+  support, key minerals, maritime security, energy security, or domestic
+  substitution
+- Worked example: `../../templates/report.example.md`
 
 ## Language and publishing contract
 
-Read `references/publishing-contract.md` before drafting. Lock `report_lang`
+Read `../../references/publishing-contract.md` before drafting. Lock `report_lang`
 first and keep the entire report in that language. For Chinese reports, translate
 broker-template labels (`Rating`, `Thesis`, `Intrinsic`, `Downside`,
 `MoS buy-band`, `Figure`) into Chinese; leave English only for tickers, legal
@@ -33,7 +39,7 @@ Carry the same `report_lang` into chart captions, disclosure appendix headings,
 rating vocabulary, and the numbers ledger. A report that mixes Chinese body text
 with English broker-template labels must be revised before self-audit.
 
-## Register (NON-NEGOTIABLE — read `references/report-voice.md` first)
+## Register (NON-NEGOTIABLE — read `../../references/report-voice.md` first)
 
 The report is a **document published for investors** — anonymous third parties who
 never saw the conversation. It is NOT a reply to the person who asked.
@@ -44,7 +50,9 @@ never saw the conversation. It is NOT a reply to the person who asked.
   "bulls argue…", "a popular framing is…", "看多者认为…"
 - **Long-form prose, not an AI answer.** Paragraphs that develop argument → numbers
   woven into sentences → sparse, purposeful exhibits.
-- **Lead with a stance.** Rating + value/target + current price + thesis paragraph.
+- **Lead with the validated posture.** `target_ready`/`ownership_ready`: rating +
+  value/target + current price + thesis. `preliminary`: current price + research
+  question + explicit "No formal rating or target."
 - **No AI-answer tells.** Banned: bullet-fragment dumps, bold-keyword stuffing, emoji,
   "Here's…" openers, "校准命题①"-style callouts.
 
@@ -53,9 +61,16 @@ never saw the conversation. It is NOT a reply to the person who asked.
 ### 1. Header + Thesis (compact block)
 ```
 [NVIDIA Corporation (NVDA)]
+coverage_mode: full_initiation
+valuation_archetype: standard
+underwriting_status: target_ready
+disclosure_mode: internal_research
 Rating: REDUCE · Intrinsic value ≈ $240 · Price $409 (10 Jun 2023) · ~40% downside
 [3-5 sentence investment thesis, impersonal]
 ```
+
+For `preliminary`, replace the rating/value line with an explicit no-formal-call
+label and list the blockers that must be cleared.
 
 ### 2. Opening (~200 words)
 The core thesis as a hook — what the prevailing market debate gets wrong, in the
@@ -63,22 +78,22 @@ author's voice. Damodaran opens with a framing, not a table.
 
 ### 3. Industry & macro (~500 words)
 Lifecycle stage, profit cycles, structure, leader rotation — prose that sets the
-field. Source: step 2 output.
+field. Source: `industry` output.
 
 ### 4. The company (~600 words)
 Business model, moat, 10-year financial trajectory, drawdowns, structural risks.
-Source: step 3 output.
+Source: `company` output.
 
 ### 5. The driver / theme (~400 words)
-The big swing factor, value chain position, TAM size and growth. Source: step 4.
+The big swing factor, value chain position, TAM size and growth. Source: `theme`.
 
 ### 6. Story → numbers (~500 words)
 Four drivers, each justified in a sentence with basis and range → intrinsic value.
 Include: % of value in terminal, accounting adjustments made.
-Source: steps 5 + 6.
+Source: `assumptions` + `valuation`.
 
 ### 7. SOTP (holding-co only, ~300 words)
-Core + portfolio + net cash → per share. Source: step 6 SOTP output.
+Core + portfolio + net cash → per share. Source: `valuation` SOTP output.
 
 ### 8. What the market is pricing (~400 words)
 For cyclicals, explicitly state the normalized commodity, panel, memory,
@@ -86,34 +101,56 @@ freight, or chemical price implied by the stock price; compare it with the base
 price deck and trough/peak band; and judge whether the market is capitalizing
 peak-cycle profit.
 Reverse DCF + breakeven → the growth/margin the price implies, plausibility.
-Source: step 6 reverse/breakeven.
+Source: `valuation` reverse/breakeven.
 
 ### 9. Scenarios (~300 words)
 2–4 internally-consistent futures (bull/base/bear), each a full driver set,
-with value ranges. Source: step 6 + 7.
+with value ranges. Source: `valuation` + `durability`.
 
-### 10. Evaluation of prevailing narratives (~300 words)
+### 10. Strategic value bridge (~300 words; if applicable)
+Start from the commercial DCF or mid-cycle value. Then state shareholder-capturable
+strategic benefits, strategic obligations/policy constraints, and national or
+social externalities excluded from the target price. Every included item needs a
+cash-flow, WACC, option-value, or distribution transmission channel. Cite
+`TICKER_strategic_value.json` and include the `strategic_value_bridge` chart.
+The section must show four distinct outputs without mixing ledgers:
+commercial value, net shareholder-capturable strategic value, strategic-adjusted
+shareholder value, and national/social externality shadow value. If the
+externality is unquantified, say so explicitly. If it is quantified, state the
+externality model type and the capture ratio; never add the externality to the
+target price.
+
+### 11. Evaluation of prevailing narratives (~300 words)
 Take the bull/bear views circulating on the name (attributed impersonally) and
 adjudicate each on the evidence.
 
-### 11. Recent developments & catalysts (~300 words)
+### 12. Recent developments & catalysts (~300 words)
 Dated prose section: what changed, driver delta (CONFIRMS/STRENGTHENS/BREAKS),
-catalyst calendar, monitoring triggers. Source: `/refresh-valuation` or
-step 11 currency sweep.
+catalyst calendar, monitoring triggers. Source: `refresh-valuation` or the latest
+dated research sweep.
 
-### 12. Conclusion & rating rationale (~300 words)
-The judgment stated plainly, why the rating follows from the analysis. Separate
-value call from any momentum note. Stamp: **valid-as-of [date] · revisit-by [catalyst].**
+### 13. Conclusion and posture rationale (~300 words)
+For a formal-ready package, state why the rating follows from the analysis and
+separate value from momentum. For `preliminary`, state what is known, what remains
+blocked, and what evidence would permit a formal call. Stamp: **valid-as-of
+[date] · revisit-by [catalyst].**
 
-### 13. Limitations / what could prove this wrong (~200 words)
+### 14. Limitations / what could prove this wrong (~200 words)
 Self-falsification — the assumptions that carry the result, biases, data vintage.
 
-### 14. Key risks & disclaimer
+### 15. Key risks & disclaimer
 Monitorable risks + one-line not-advice disclaimer with data dates.
 
-### 15. Disclosures & Certifications appendix (MANDATORY)
-The full regulatory disclosure block as specified in `references/output-templates.md`
-Appendix B. Every Mode A report MUST include this appendix. Minimum sections:
+### 16. Mode-appropriate disclosure block
+
+Always state `disclosure_mode`. For `internal_research`, include sources,
+limitations, risks, dates, and a not-advice disclaimer. For
+`publication_style_unverified`, add an explicit not-cleared-for-external-
+circulation label. Do not assert analyst certification, compensation, firm
+conflicts, or rating distribution as facts in either mode.
+
+Only `verified_external_circulation`, backed by the user-verified package, uses
+the full Appendix B from `../../references/output-templates.md`:
 - **B.1 Analyst Certification** (Reg AC-compliant)
 - **B.2 Rating Distribution table** (as of most recent quarter-end)
 - **B.3 Meaning of Ratings** (with 12-month horizon definition)
@@ -121,7 +158,10 @@ Appendix B. Every Mode A report MUST include this appendix. Minimum sections:
 - **B.5 Price Target Methodology** (at least 2 methods + triangulation table)
 - **B.6 Risk Factors** (at least 5 specific, driver-tied, monitorable risks)
 - **B.7 General Disclaimer** (not-advice, dates, currency, valid-as-of/revisit-by)
-- **B.8 China Supplement (if applicable)** — CSRC/SAC independence statement
+- **B.8 Jurisdiction supplement (if applicable and verified)**
+
+Any unresolved placeholder or missing verification blocks external release; do
+not complete it with guessed "none" or "no" answers.
 
 ### Appendix: Numbers ledger
 Compact table: load-bearing figures → source → as-of date. The one permitted
@@ -138,6 +178,9 @@ Every Mode A report must contain, developed in paragraphs:
 6. Historical valuation context (multiples over time)
 7. For cyclicals: cycle position, price deck, cost-curve position, capital
    discipline, and a mid-cycle valuation cross-check
+8. For strategic sectors: shareholder-capturable strategic value, strategic
+   obligations, excluded national/social externalities, and capture ratio only
+   when the externality model is quantified
 
 ## Chart references (canonical format)
 
@@ -178,6 +221,7 @@ format (SVG then PNG) automatically.
 | `cycle_position_dashboard` | "Industry & macro" | Yes for cyclicals when data exists |
 | `midcycle_multiple_bridge` | "What the market is pricing" | Yes for cyclicals when data exists |
 | `cost_curve_position` | "The company" or "Industry & macro" | Optional for cyclicals |
+| `strategic_value_bridge` | "Strategic value bridge" | Yes when strategic value is claimed |
 
 ### Caption
 
@@ -204,10 +248,11 @@ The write-report review is the most thorough — this IS the deliverable.
   Any second-person address in body → REVISE (fix before proceeding).
 - [ ] **Voice — no AI tells:** grep for emoji, "Here's…", "校准命题", "I'll back you up",
   bullet-fragment dumps. Any → REVISE.
-- [ ] **Led with stance:** Rating + value/target + current price + thesis in header.
-  Missing any → REVISE.
+- [ ] **Led with validated posture:** formal-ready work has rating + value/target
+  + current price; preliminary work explicitly has no formal rating/target and
+  names blockers. Posture mismatch → BLOCK.
 - [ ] **Language lock:** Output language matches `report_lang` from
-  `references/publishing-contract.md`; Chinese reports contain no English
+  `../../references/publishing-contract.md`; Chinese reports contain no English
   broker-template labels such as `THESIS`, `INTRINSIC`, `DOWNSIDE`, `Figure`,
   or standalone `HOLD`/`REDUCE` ratings. Any mismatch -> REVISE.
 - [ ] **Depth — all 6 Damodaran elements present:** (1) industry quant history,
@@ -217,24 +262,27 @@ The write-report review is the most thorough — this IS the deliverable.
 - [ ] **Cyclical depth:** For cyclical archetypes, report states where the
   industry is in the cycle, the base price deck, the cost-curve/capacity
   position, mid-cycle EV/EBITDA cross-check, and the price-implied normalized
-  commodity/panel price. Missing any 鈫?REVISE.
+  commodity/panel price. Missing any → REVISE.
+- [ ] **Strategic value discipline:** If the report invokes national strategy,
+  critical infrastructure, supply-chain security, policy support, or similar
+  claims, it separates shareholder-capturable value, strategic obligations, and
+  externalities excluded from target price. Missing → REVISE.
 - [ ] **Prose-dominant:** Body is paragraphs, not bullet lists. Exhibits are few
   and purposeful. Wall of bullets → REVISE.
 - [ ] **Numbers woven in:** Numbers live in sentences, not isolated in tables.
   "Revenue compounded to $2.4bn by 2005" not a lone cell.
 - [ ] **Numbers ledger appended:** Load-bearing figures → source → as-of date table
   at end of report. Missing → REVISE.
-- [ ] **MoS buy-band stated:** Accumulate-below / fair / rich-above in conclusion.
-  Missing → REVISE.
+- [ ] **MoS buy-band stated when formal-ready:** Accumulate-below / fair /
+  rich-above in conclusion. Preliminary work may omit it.
 - [ ] **Self-falsification:** Specific assumption that carries the result + breakeven
   at which thesis flips, woven into conclusion. Missing → REVISE.
 - [ ] **Disclaimer + stamps:** One-line not-advice disclaimer + valid-as-of /
   revisit-by stamps. Missing → REVISE.
-- [ ] **Disclosure appendix completeness:** All sections B.1–B.7 (plus B.8 for
-  China-listed names) from `references/output-templates.md` Appendix B are present
-  and populated — no "[XX]", "[Yes/No]", or "[TICKER]" placeholders remain.
-  Missing the appendix or an unpopulated section → REVISE. Missing multiple
-  required sections → BLOCK.
+- [ ] **Disclosure truthfulness:** mode is declared and matches circulation.
+  Internal/unverified work contains no factual certification. Verified external
+  work has user-confirmed context and a fully populated Appendix B. Any guessed
+  disclosure or unresolved placeholder → BLOCK.
 - [ ] **Length:** ~3,500–5,000 words. <2,000 → REVISE (too thin). >7,000 → note
   (may need trimming).
 
@@ -245,10 +293,12 @@ The write-report review is the most thorough — this IS the deliverable.
 - No MoS buy-band (extract from valuation results)
 - No numbers ledger (compile from source annotations)
 - Report reads like an AI answer to a user, not a published research document
-- **Missing disclosure appendix** — the Disclosures & Certifications sections (B.1–B.7)
-  are absent, empty, or contain unresolved placeholders like "[Yes/No]" or "[XX]".
-  This is a regulatory hard-stop; the report cannot be published without it.
-- **China supplement omitted** — for A-share/CSRC-listed names, B.8 is missing.
+- **Disclosure overclaim** — internal/unverified work invents certification,
+  conflicts, compensation, rating distribution, or jurisdictional sufficiency.
+- **External verification gap** — verified external work lacks user-confirmed
+  context or contains unresolved placeholders.
+- **Strategic premium hand-wave** — national importance is added to the target
+  without cash-flow/WACC/option/distribution transmission or obligation offsets.
 
 ### Verdict thresholds
 - **PASS:** All criteria met; reads like a research report for investors.
@@ -259,7 +309,7 @@ The write-report review is the most thorough — this IS the deliverable.
 ### Style checklist (run before submitting to review)
 - [ ] grep for "you"/"你" → only inside quoted market views
 - [ ] grep for emoji → none
-- [ ] Leads with rating + value + price + thesis
+- [ ] Leads with the validated posture; preliminary work has no formal call
 - [ ] Prose-dominant; exhibits are few and purposeful
 - [ ] Every material number is tier-tagged (audited / guidance / consensus / aggregator / estimate)
 - [ ] Report language is consistent across header, body, chart captions,
@@ -268,5 +318,7 @@ The write-report review is the most thorough — this IS the deliverable.
 - [ ] MoS buy-band stated
 - [ ] Disclaimer present with data dates
 - [ ] valid-as-of / revisit-by stamped
-- [ ] **Disclosures & Certifications appendix (B.1–B.7) present and fully populated** — no placeholders
-- [ ] **If China-listed: B.8 supplement present**
+- [ ] Disclosure mode matches circulation and contains no invented facts
+- [ ] If verified external: Appendix B is user-confirmed and has no placeholders
+- [ ] **If strategic value is claimed: strategic bridge present; externalities
+      excluded from target price**

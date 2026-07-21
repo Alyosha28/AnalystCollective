@@ -1,23 +1,22 @@
 ---
-name: equity-research-analyst/triangulate
+name: triangulate
 description: >
   Cross-check all seven valuation lenses, identify where they agree vs disagree
   (the dispute locus), and produce the triangulation verdict. The disagreement
-  pattern is where the real investment insight lives. Step 8 of Mode A.
-license: MIT
+  pattern is where the real investment insight lives.
 ---
 
 # Triangulate
 
-**Pipeline position:** STEP 8 of Mode A. Runs after valuation (step 6) and durability
-check (step 7). Synthesizes all lenses into a single coherent judgment.
+**Pipeline stage:** `triangulation`. Runs after `valuation` and `durability`.
+Synthesizes all lenses into a single coherent judgment.
 
 ## Input
-- Valuation results (step 6): DCF value, Monte Carlo distribution, breakeven,
+- Valuation results: DCF value, Monte Carlo distribution, breakeven,
   reverse DCF, comps
-- Durability assessment (step 7): CAP, moat, RONIC fade
-- Company analysis (step 3)
-- Theme analysis (step 4): TAM, competitive landscape
+- Durability assessment: CAP, moat, RONIC fade
+- Company analysis
+- Theme analysis: TAM, competitive landscape
 
 ## The seven lenses
 
@@ -55,7 +54,7 @@ Lens 7 (Bear):        [top 3 break mechanisms with triggers]
 | DCF < price, reverse-DCF implies heroic numbers | Priced for near-best case | **Overvalued** signal |
 | DCF > price, comps also low | Possible undervaluation | Investigate why market disagrees |
 | DCF > price but comps high | Your DCF may be the optimist | Pressure-test your own inputs |
-| Wide Monte Carlo, price in top decile | Even if bull path exists, odds are poor | Size accordingly |
+| Wide Monte Carlo, price in top decile | Even if bull path exists, odds are poor | Do not mark ownership-ready without explicit uncertainty and liquidity checks |
 
 ### Step 3: Write the triangulation verdict
 
@@ -64,7 +63,9 @@ A prose statement (~300–500 words) that:
 2. Identifies the **dispute locus** — is the real bet on near-term execution or
    terminal durability?
 3. Names the **variant perception** — the one thing you must out-predict the market on
-4. Recommends where to **concentrate diligence**
+4. Explains **why now** — catalyst/revisit window and what closes the gap
+5. Defines the **falsifier and monitoring rule**
+6. Recommends where to **concentrate diligence**
 
 ### Output format
 
@@ -92,6 +93,14 @@ not [everything else]. The market believes X; our evidence says Y."
 ### Diligence concentration
 "The highest-ROI diligence is on [specific question], because it moves the value
 by Z% and the evidence is contestable."
+
+### Why now, falsifier, and monitoring
+"The next decision window is [dated catalyst]. The call weakens/breaks if
+[observable metric] crosses [threshold]; revisit by [date]."
+
+### Ownership-readiness note
+[State whether liquidity, catalyst timing, thesis breakers, and monitoring state
+are complete. Do not infer personalized position size.]
 ```
 
 ## Integration with the self-iterating loop
@@ -124,7 +133,11 @@ first exposed.
 - [ ] **Variant perception is falsifiable:** States WHAT you must out-predict and WHY
   you think you can. Non-falsifiable ("growth will be higher") → REVISE.
 - [ ] **Diligence concentration actionable:** Names the specific question with
-  highest ROI for further research. Missing → REVISE.
+  highest value-of-information. Missing → REVISE.
+- [ ] **Why-now discipline:** Catalyst/revisit window is dated; no timeless call.
+- [ ] **Falsifier and monitoring:** Observable threshold and route are explicit.
+- [ ] **Ownership posture:** Liquidity/monitoring fields are checked before
+  `ownership_ready`; no personalized size is inferred.
 - [ ] **Consistency with durability check:** CAP from durability matches the dispute
   locus from triangulation. Contradiction → REVISE (resolve with durability agent).
 

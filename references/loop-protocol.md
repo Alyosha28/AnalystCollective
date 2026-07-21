@@ -43,10 +43,10 @@ knowledge, or holistic evaluation.
 
 | Gate | What it judges | Why Type-B |
 |------|---------------|-----------|
-| 7-dim self-audit (structural completeness) | Is the reasoning top-down? | Requires holistic judgment of argument structure |
-| 7-dim self-audit (input defensibility) | Are drivers justified with data? | Requires domain knowledge of what counts as "justified" |
-| 7-dim self-audit (internal consistency) | Do inputs cohere sensibly? | Requires detecting subtle contradictions |
-| 7-dim self-audit (bias & independence) | Is the bear case as rigorous? | Requires judgment of balance and fairness |
+| 8-dim self-audit (structural completeness) | Is the reasoning top-down? | Requires holistic judgment of argument structure |
+| 8-dim self-audit (input defensibility) | Are drivers justified with data? | Requires domain knowledge of what counts as "justified" |
+| 8-dim self-audit (internal consistency) | Do inputs cohere sensibly? | Requires detecting subtle contradictions |
+| 8-dim self-audit (bias & independence) | Is the bear case as rigorous? | Requires judgment of balance and fairness |
 | Adversarial review (write-report) | Does the report read as investor research? | Requires judgment of prose quality and register |
 | Adversarial review (triangulate) | Is the dispute locus correctly identified? | Requires synthesis judgment |
 | Currency sweep (BREAKS verdict) | Does new data actually break the driver? | Requires domain-specific threshold judgment |
@@ -75,10 +75,10 @@ Every cross-model verdict is a JSON file saved to disk:
 
 ```json
 {
-  "gate": "self-audit-7dim",
+  "gate": "self-audit-8dim",
   "type": "B",
   "reviewer_model": "external-reviewer",
-  "reviewer_family": "openai",
+  "reviewer_family": "independent-human",
   "timestamp": "2026-06-28T02:00:00Z",
   "dimensions": {
     "structural_completeness": { "score": "PASS", "evidence": "..." },
@@ -87,13 +87,14 @@ Every cross-model verdict is a JSON file saved to disk:
     "accounting_integrity": { "score": "PASS", "evidence": "..." },
     "terminal_value_scrutiny": { "score": "WEAK", "evidence": "..." },
     "uncertainty_handling": { "score": "PASS", "evidence": "..." },
-    "bias_and_independence": { "score": "PASS", "evidence": "..." }
+    "bias_and_independence": { "score": "PASS", "evidence": "..." },
+    "strategic_value_discipline": { "score": "PASS", "evidence": "..." }
   },
-  "overall_verdict": "PASS_WITH_HIGH",
+  "overall_verdict": "PASS",
   "critical_count": 0,
-  "high_count": 1,
-  "high_details": ["Terminal value 82% of total not flagged prominently enough"],
-  "recommendation": "PUBLISH_WITH_DISCLOSURE"
+  "high_count": 0,
+  "high_details": [],
+  "recommendation": "READY"
 }
 ```
 
@@ -108,8 +109,11 @@ available. A green gate lowers risk; it does not transfer accountability.
 
 If the cross-model reviewer cannot be reached (API down, quota exhausted):
 1. **Record the failure** in the LOOP-STATE
-2. **Publish with escalated disclosure** — the Type-B gate is marked UNVERIFIED
-3. **Never silently self-acquit** — no same-model fallback for Type-B
+2. **Mark the Type-B gate UNVERIFIED** — no same-model fallback can clear it
+3. **Apply release posture** — if every Type-A gate passes, the work may remain
+   an internal/unverified draft at the appropriate readiness level; external
+   circulation or a judgment that requires independent clearance remains blocked
+4. **Never silently self-acquit**
 
 ---
 
@@ -137,18 +141,18 @@ subskill_agent: self-audit
 ## Gate history
 | # | Step | Gate | Type | Verdict | Reviewer | Artifact |
 |---|------|------|------|---------|----------|----------|
-| 1 | classify | adversarial-review | B | PASS | codex-primary | - |
-| 2 | industry | adversarial-review | B | PASS | codex-primary | - |
-| 3 | company | adversarial-review | B | PASS | codex-primary | - |
-| 4 | theme | adversarial-review | B | PASS | codex-primary | - |
-| 5 | assumptions | adversarial-review | B | PASS | codex-primary | - |
+| 1 | classify | adversarial-review | B | PASS | different-family-reviewer | - |
+| 2 | industry | adversarial-review | B | PASS | different-family-reviewer | - |
+| 3 | company | adversarial-review | B | PASS | different-family-reviewer | - |
+| 4 | theme | adversarial-review | B | PASS | different-family-reviewer | - |
+| 5 | assumptions | adversarial-review | B | PASS | different-family-reviewer | - |
 | 6 | assumptions | engine-sanity | A | PASS | script | - |
-| 7 | valuation | adversarial-review | B | PASS | codex-primary | - |
-| 8 | durability | adversarial-review | B | PASS | codex-primary | - |
-| 9 | triangulate | adversarial-review | B | PASS | codex-primary | - |
-| 10 | write-report | adversarial-review | B | PASS | codex-primary | - |
+| 7 | valuation | adversarial-review | B | PASS | different-family-reviewer | - |
+| 8 | durability | adversarial-review | B | PASS | different-family-reviewer | - |
+| 9 | triangulate | adversarial-review | B | PASS | different-family-reviewer | - |
+| 10 | write-report | adversarial-review | B | PASS | different-family-reviewer | - |
 | 11 | self-audit | lint-check | A | PASS | script | - |
-| 12 | self-audit | 7-dim-critique | B | PENDING | external-reviewer | verdicts/self-audit-001.json |
+| 12 | self-audit | 8-dim-critique | B | PENDING | external-reviewer | verdicts/self-audit-001.json |
 
 ## Revision history
 | Round | Step | Issue | Fixed? |
@@ -194,7 +198,10 @@ must not loop indefinitely.
    If the same gate fails 3 times with the same root cause, escalate:
    - Flag the irreducible uncertainty
    - Record it in the report's limitations section
-   - Proceed with the highest-quality output available
+   - If it is a Type-A failure, CRITICAL, readiness blocker, or unverified
+     external disclosure, stop as `BLOCKED` or downgrade to a clearly labelled
+     `DRAFT_ONLY`/`preliminary` artifact with no formal rating or target
+   - Only non-blocking Type-B uncertainty may proceed with a risk annotation
    - Mark the LOOP-STATE with the escalation
 
 3. **Model upgrade on repeated failure.**
@@ -208,11 +215,11 @@ must not loop indefinitely.
 ```json
 {
   "escalation_id": "ESC-001",
-  "gate": "self-audit-7dim",
+  "gate": "self-audit-8dim",
   "type": "B",
   "root_cause": "Terminal value sensitivity analysis missing",
   "iterations_attempted": 3,
-  "resolution": "PUBLISH_WITH_RISK_ANNOTATION",
+  "resolution": "DRAFT_ONLY",
   "risk_annotation": "Terminal value comprises 82% of total; sensitivity to ±2pp terminal ROC is ±$45/share. This uncertainty is disclosed in the report limitations.",
   "human_review_recommended": true
 }
@@ -243,7 +250,7 @@ Persistent, cross-iteration scoring (inspired by mission's `.mission-state`):
       "stuck": false
     }
   },
-  "pipeline_verdict": "PUBLISHABLE_WITH_DISCLOSURE"
+  "pipeline_verdict": "READY"
 }
 ```
 
@@ -312,7 +319,7 @@ must appear in both the LOOP-STATE gate history and the final report.
 | triangulate | adversarial-review | B | cross-model | `verdicts/triangulate.json` |
 | write-report | adversarial-review | B | cross-model | `verdicts/report.json` |
 | self-audit | lint-check | A | script | exit code |
-| self-audit | 7-dim-critique | B | cross-model | `verdicts/audit.json` |
+| self-audit | 8-dim-critique | B | cross-model | `verdicts/audit.json` |
 | generate-pdf | adversarial-review | B | cross-model | `verdicts/pdf.json` |
 
 ### Loop termination
@@ -326,8 +333,10 @@ loop continues WHILE:
 
 loop terminates WHEN:
   - ALL gates PASS (Type-A clear, Type-B PASS from cross-model)
-  - max_iterations reached → publish with escalated disclosure
-  - convergence terminator triggers → publish with risk annotation
+  - max_iterations reached → stop, escalate, and apply release posture;
+    hard blockers remain BLOCKED/DRAFT_ONLY
+  - convergence terminator triggers → only non-blocking Type-B uncertainty may
+    proceed with a risk annotation; hard blockers never publish
 ```
 
 ---

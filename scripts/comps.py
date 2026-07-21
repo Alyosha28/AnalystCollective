@@ -113,6 +113,9 @@ def _main(argv=None) -> int:
         vals = [v for v in implied.values() if v is not None]
         print(json.dumps({
             "target": target.get("name"),
+            "company": target.get("name"),
+            "ticker": target.get("ticker"),
+            "valuation_date": target.get("valuation_date"),
             "price": price,
             "multiples": mult,
             "implied": implied,

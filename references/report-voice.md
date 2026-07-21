@@ -79,15 +79,15 @@ reader must be able to tell a fact from a judgment.
 - [ ] `grep` the body for second-person "你"/"you" → only inside quoted market views.
 - [ ] A stranger with no chat context could read it and act.
 - [ ] Prose-dominant; exhibits are few and earn their place.
-- [ ] Leads with rating + target + thesis; ends with a judgment.
+- [ ] Leads with the validated posture: formal-ready work has rating + target;
+      preliminary work explicitly has no formal rating/target and names blockers.
 - [ ] States what could prove the thesis wrong (not just why it's right).
-- [ ] Every material number is tier-tagged; a **numbers ledger** closes the report.
-- [ ] A **margin-of-safety buy-band** is stated (intrinsic × (1 − MoS); `monte_carlo.py` emits it).
-- [ ] **Disclosures & Certifications appendix is COMPLETE** — all mandatory sections present:
-      (1) Analyst Certification (Reg AC), (2) Rating Distribution table, (3) Meaning of Ratings,
-      (4) Conflicts of Interest disclosure (FINRA 2241 items A–I), (5) Price Target Methodology
-      (≥2 methods + triangulation), (6) Risk Factors (specific, driver-tied, monitorable),
-      (7) General Disclaimer. For China-listed names, B.8 independence statement is present.
+- [ ] Every material number has a stable source ID, tier, as-of date, unit, and
+      transformation; a **numbers ledger** closes the report.
+- [ ] A **margin-of-safety buy-band** is stated for formal-ready work.
+- [ ] `disclosure_mode` is declared. Internal/unverified work contains no invented
+      certification, compensation, conflict, or rating-distribution facts. Only
+      user-verified external circulation uses a complete Appendix B with no placeholders.
 - [ ] Carries a not-advice disclaimer and data dates.
 - [ ] **`python scripts/report_lint.py <report>` passes** (use `--strict` for a fresh report).
 

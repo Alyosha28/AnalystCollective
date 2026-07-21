@@ -1,32 +1,31 @@
 ---
-name: equity-research-analyst/generate-pdf
+name: generate-pdf
 description: >
   Render the finished equity research report to a professional-grade typographic PDF
   with embedded vector charts, CJK+Latin font handling, reader spreads, rating box,
   running headers/footers, and page-numbered auto-generated table of contents.
-  The final output step — produces a distribution-ready document from the gate-passed
-  Markdown report and pre-rendered chart SVGs. Step 11 of Mode A (Wave 8).
+  The render step — produces a verifiable PDF from a pre-render-audited Markdown
+  report and pre-rendered chart SVGs. Distribution readiness is decided only
+  after post-render audit and release_decision.py.
   Also available for Mode B audit memos and Mode C update memos.
-license: MIT
 ---
 
 # Generate PDF
 
-**Pipeline position:** STEP 11 of Mode A (Wave 8). Final output step — renders the
-gate-passed Markdown report into a polished, professional PDF suitable for investor
-distribution, archival, and print. Runs after `/self-audit` passes and the adversarial
-reviewer signs off.
+**Pipeline stage:** `render`, after `pre-render-audit` and before
+`post-render-audit`/`release`. Rendering must not depend on a verdict that itself
+requires the rendered PDF.
 
 ## Shared publishing contract
 
-Read `references/publishing-contract.md` before rendering. The PDF language,
+Read `../../references/publishing-contract.md` before rendering. The PDF language,
 rating box labels, figure prefixes, captions, and disclosure headings must match
 the report's `report_lang`.
 
 For Chinese reports:
 
-- pass `--lang zh` when calling `render_pdf.py` directly, or use the project
-  wrapper that auto-detects Chinese (`python src/common/build_report.py TICKER`);
+- pass `--lang zh` to the canonical command
+  `python skills/generate-pdf/scripts/render_pdf.py TICKER_report.md --out TICKER_report.pdf --chart-index figs/chart-index.json --lang zh`;
 - fail before rendering if no CJK-capable font is detected;
 - render figure prefixes as `图表 N：`, not `Figure N:`;
 - visually inspect preview PNGs/PDF pages for CJK tofu, chart clipping, and
@@ -51,7 +50,7 @@ assumptions.json        ──┤  2. Resolve chart placeholders -> <img>
 
 | Artifact | Source | Required | Notes |
 |----------|--------|----------|-------|
-| `TICKER_report.md` | `/write-report` -> `/self-audit` gate | Yes | UTF-8, <50KB prose body |
+| `TICKER_report.md` | `/write-report` -> pre-render audit | Yes | UTF-8, <50KB prose body |
 | `figs/*.svg` | `/run-valuation` -> `charts.py --kind ... --out figs/` | Yes | Vector charts, resolution-independent |
 | `figs/*.png` | Same as above (charts.py dual-output) | No | Raster fallback if SVG fails |
 | `assumptions.json` | `/build-assumptions` | No | Used for metadata population |
@@ -74,7 +73,7 @@ A fallback chain ensures the pipeline never dead-ends on a missing system depend
 Markdown --[Python markdown]--> HTML --[WeasyPrint]--> PDF
                                       |
                               Professional CSS template
-                              (see assets/professional.css)
+                              (see templates/professional.css)
 ```
 
 **When:** WeasyPrint is installed and functional (`weasyprint --version` exits 0).
@@ -431,8 +430,9 @@ by a `file://` or relative path. See the next subsection for why.
 ### CLI usage
 
 ```bash
-python render_pdf.py report.md --out report.pdf \
-    --logo company_logo.jpg --logo-height 1.4 --verify-visual
+python skills/generate-pdf/scripts/render_pdf.py report.md --out report.pdf \
+    --chart-index figs/chart-index.json --logo company_logo.jpg \
+    --logo-height 1.4 --verify-visual
 ```
 
 ---
@@ -448,8 +448,8 @@ no error and no log line — the PDF looks "successful" but is missing images.
 (`data:image/png;base64,...`). This has zero path dependency and renders
 identically on every engine and every locale. `render_pdf.py`'s
 `_img_to_data_uri()` and `_resolve_charts()` enforce this for PNG charts; inline
-SVG is already path-free. Only fall back to a path reference if base64 encoding
-itself fails (logged as a WARN).
+SVG is already path-free. An embedding failure is a hard missing-chart result;
+never fall back to a path reference that may render blank.
 
 This applies to WeasyPrint too — data URIs work there as well, so base64 is the
 single engine-neutral choice.
@@ -586,9 +586,9 @@ taste/judgment), so it routes to a cross-model reviewer per the loop protocol.
 |---|-----------|-------------|------|----------------|
 | 1 | **All charts embedded** | Programmatic: verify_chart_coverage() cross-references chart-index.json against HTML chart refs. Required missing -> PRE-RENDER FAIL. Optional missing -> WARNING. | Type-A | REVISE |
 | 2 | **CJK rendering** | Visual inspection: No tofu anywhere. All CJK characters render in correct font. Mixed CJK/Latin paragraphs have consistent baseline | Type-B | REVISE |
-| 3 | **Rating box prominent** | Visual inspection: First page has clearly visible rating box with ticker, rating, value, price, thesis. Not buried or missing | Type-B | REVISE |
+| 3 | **Posture box prominent** | Visual inspection: first page clearly shows ticker, current price, thesis, and declared readiness. `preliminary` must say no formal rating/target; formal modes may show verified value/rating. | Type-B | REVISE |
 | 4 | **Pages numbered** | Visual inspection: "Page X of Y" in footer on every page except first. Correct count | Type-B | REVISE |
-| 5 | **Disclaimer visible** | Visual inspection: Full Disclosures & Certifications appendix (B.1-B.7, +B.8 if China-listed) on final pages, separated by horizontal rule | Type-B | REVISE |
+| 5 | **Mode-appropriate disclosure visible** | Internal/unverified work shows limitations, sources, risks, dates, and not-advice language without invented certifications. Only user-verified external mode uses the applicable disclosure checklist, with no placeholders. | Type-B | REVISE |
 | 6 | **B/W printable** | Visual inspection: Charts and text distinguishable when printed grayscale | Type-B | REVISE |
 | 7 | **File size** | Programmatic: verify_pdf() size check <5MB | Type-A | REVISE |
 | 8 | **No layout overflow** | Visual inspection: No text clipping, tables fit page width, charts don't spill off page, no orphan lines | Type-B | REVISE |
@@ -629,8 +629,8 @@ interface, quality gates, and operation. Replaces the current stub.
 
 ### Phase 2 — PDF render script (`scripts/render_pdf.py`)
 
-A single, self-contained Python script (`render_pdf.py` in the parent skill's
-scripts/ directory) with the interface:
+A single, self-contained Python script (`render_pdf.py` in this sub-skill's
+`scripts/` directory) with the interface:
 
 ```
 render_pdf.py REPORT.md --out REPORT.pdf [--style professional] [--engine auto]
@@ -658,7 +658,7 @@ installation commands.
 
 ### Phase 3 — CSS templates
 
-Located at `skills/generate-pdf/templates/`:
+Located at `templates/`:
 
 ```
 templates/
@@ -671,7 +671,7 @@ templates/
 **CSS template resolution** (3-tier, adapted from wangmhao/claude-skill-pdf):
 1. Direct path: `--style path/to/custom.css`
 2. Project-local: `comms/templates/professional.css` (overrides per-project)
-3. Skill-bundled: `skills/generate-pdf/templates/professional.css` (default)
+3. Skill-bundled: `templates/professional.css` (default)
 
 This lets each client/project override templates without modifying the skill.
 
@@ -701,8 +701,8 @@ The render script resolves these by:
 
 ### Phase 5 — Integration with the orchestrator
 
-The `/generate-pdf` sub-skill is called by the orchestrator after
-`/self-audit` passes:
+The `/generate-pdf` sub-skill is called after the pre-render portion of
+`/self-audit` passes. Its output is then reviewed by post-render audit:
 
 ```
 WAVE 8 --- single agent --------------------------------------+
@@ -712,17 +712,17 @@ WAVE 8 --- single agent --------------------------------------+
 |    -> Inspect output PDF                                     |
 |    -> Run adversarial review gate (8-point checklist)        |
 |    -> If REVISE: fix + re-render (max 2 rounds)              |
-|    -> If PASS: PDF is deliverable                            |
+|    -> If PASS: write PDF/artifact gates into audit state     |
 +---------------------------------------------------------------+
 ```
 
 ### Phase 6 — Testing and validation
 
-First validation run: take the existing `report.example.md` (NVIDIA),
+First validation run: take `../../templates/report.example.md` (NVIDIA),
 run `charts.py` to generate figs, then run `render_pdf.py` to produce
 a PDF. Verify all 8 gate criteria. Iterate CSS until PASS.
 
-Subsequent: run on `freeport.report.example.md` to validate the
+Subsequent: run on `../../templates/freeport.report.example.md` to validate the
 cyclical archetype path with its chart set.
 
 ### Phase 7 — File manifest (complete after implementation)
@@ -869,13 +869,13 @@ async def playwright_render(html: str, pdf_path: str,
 
 ## Appendix D: Chart label language
 
-The existing `charts.py` uses English labels. For A-share / HK reports
-requiring Chinese chart labels:
+For A-share / HK reports requiring Chinese chart labels:
 
-- Charts.py should be modified to accept a `--locale zh` flag
-- This sets matplotlib `rcParams['font.sans-serif']` to a CJK font
+- invoke the chart runner with `--lang zh`; language-specific labels and a CJK
+  font are required, not optional
+- matplotlib must select a CJK-capable font
 - SVG output must specify `font-family="Noto Sans CJK SC"` on `<text>` elements
-- This is a **future enhancement**, not required for v1
+- missing localized labels or a CJK font blocks the applicable chart/PDF gate
 
 ---
 

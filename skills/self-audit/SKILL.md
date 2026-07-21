@@ -1,228 +1,179 @@
 ---
-name: equity-research-analyst/self-audit
+name: self-audit
 description: >
-  The pre-publish quality gate. Check 1 (Type-A): report_lint.py mechanical.
-  Check 2 (Type-B): 7-dimension self-critique — routes to a different-family
-  reviewer or human reviewer
-  for verdict. CRITICAL findings BLOCK and route back to root sub-skill.
-  Step 10 of Mode A.
-license: MIT
+  Pre-release gate for equity research. Validate model inputs, provenance,
+  readiness, disclosure truthfulness, report mechanics, reasoning quality, and
+  render integrity. Hard failures block release rather than becoming caveats.
 ---
 
 # Self-Audit Gate
 
-**Pipeline position:** STEP 10 of Mode A — the FINAL BARRIER before PDF generation.
-Also the final step of Mode C refreshes. This is the self-iterating loop's quality
-enforcement mechanism.
+**Pipeline stages:** `pre-render-audit` after `report`, then
+`post-render-audit` after `render`, followed by `release`. This split prevents an
+audit/render dependency loop. Apply only the checks relevant to the declared
+coverage mode and valuation archetype.
 
-## Input
-- Draft report from step 9 (`TICKER_report.md`)
-- All prior step outputs (for fact-checking against)
-- Publishing contract: `references/publishing-contract.md`
+## Inputs
 
-## The gate — three checks, all must pass
+- report or memo;
+- assumptions/model JSON and valuation outputs;
+- `TICKER_research_package.json`;
+- `../../references/publishing-contract.md`;
+- `../../references/research-package-contract.md`;
+- `../../references/report-critique-rubric.md`.
 
-### Check 1 — Mechanical (`report_lint.py`)
+## Gate 1 — Executable contracts (Type A)
+
+Before rendering, run the research-package validator, report lint, chart gate,
+and the applicable model validator/engine sanity check. Do not force an
+intrinsic-DCF schema onto Financials or Holding-company work.
 
 ```bash
-cd scripts/
-python report_lint.py ../PATH/TICKER_report.md            # blocks on FAIL
-python report_lint.py ../PATH/TICKER_report.md --strict    # fresh reports: WARN also blocks
+python ../../scripts/validate_research_package.py TICKER_research_package.json --assumptions TICKER_model.json
+python ../../scripts/report_lint.py TICKER_report.md --strict
 ```
 
-The linter catches: second-person address ("you", "你"), emoji, banned callout
-patterns, missing disclaimer/rating/value-and-price, missing MoS buy-band,
-missing numbers ledger (`--strict`), missing valid-as-of stamp (`--strict`),
-AI-answer sentence patterns (`--strict`), AND missing/incomplete disclosure
-appendix sections (analyst certification, rating distribution, meaning of ratings,
-conflicts of interest, price target methodology, risk factors, China supplement
-where applicable — all WARN under default, FAIL under `--strict`).
+Model gate matrix:
 
-For Chinese reports, the linter also blocks English broker-template leakage such
-as standalone English ratings and labels like `THESIS`, `INTRINSIC`,
-`DOWNSIDE`, `MoS BUY-BAND`, or `Figure N:`.
+| Archetype | Input validation / engine sanity |
+|---|---|
+| Standard, Young Growth, Declining, Commodity core | `validate_assumptions.py` then `dcf_valuation.py --json` |
+| Financials | `financial_valuation.py ... --json` plus financial stress output |
+| Holding-company / SOTP | `sotp.py ... --json`; validate any referenced core DCF separately |
+| Cyclical overlay | `cyclical_valuation.py ... --json` plus the applicable core engine |
 
-**Fix every FAIL.** There is no excuse for shipping a FAIL.
+The pre-render audit verifies that valuation JSON parses and every chart required
+by the explicit mode/archetype profile exists in flat `figs/`. The post-render
+audit verifies a real PDF, chart embedding, size/signature checks, previews, and
+registered artifact hashes. The final release decision is run only afterward.
 
-### Check 2 — Adversarial self-audit (Mode B rubric, inward)
+Any Type-A failure is `BLOCKED`. Exhausting retries changes whether work stops;
+it never changes the result to pass.
 
-Apply `references/report-critique-rubric.md` to your own draft. Score each of
-seven dimensions **Pass / Weak / Fail** with quoted evidence:
+## Gate 2 — Readiness and evidence (Type A)
 
-1. **Structural completeness** — Top-down? Story possible/plausible/probable?
-2. **Input defensibility** — Each driver justified with data/peers/history?
-3. **Internal consistency** — Growth vs reinvestment, margins vs R&D, implied
-   share vs 100%, growth vs CoC in perpetuity.
-4. **Accounting integrity** — R&D/leases capitalized? SBC counted? One-offs normalized?
-5. **Terminal-value scrutiny** — Terminal growth ≤ riskfree? Terminal % stated?
-   Terminal ROC defensible?
-6. **Uncertainty handling** — Distribution? Breakeven? Scenarios?
-7. **Bias & independence** — Bear case as rigorous as bull? Self-falsification?
-   Numbers sourced and tiered?
+Check the package for:
 
-### Check 3 — Disclosure completeness (regulatory sufficiency)
+- stable issuer/security identity, reporting and price currency, ADR ratio if relevant;
+- price timestamp, diluted shares/date, cash, debt, and material EV-bridge items;
+- every material input mapped to source IDs, unit, period/as-of, evidence label,
+  basis, and transformation;
+- no dangling/duplicate IDs, `SRC-UNSPECIFIED`, or derived proxy labelled consensus;
+- no open high/critical conflict supporting a formal target;
+- no stale or T4 material source carrying a formal target;
+- disclosure mode consistent with circulation status.
 
-Verify the Disclosures & Certifications appendix against the mandatory checklist
-from `references/output-templates.md` Appendix B:
+Allowed outcomes:
 
-- B.1 Analyst Certification (Reg AC) — both prongs present
-- B.2 Rating Distribution table — with as-of date
-- B.3 Meaning of Ratings — with 12-month horizon
-- B.4 Conflicts of Interest — all 9 FINRA 2241 items (A)–(I) addressed
-- B.5 Price Target Methodology — >=2 methods + triangulation table
-- B.6 Risk Factors — >=5 specific, driver-tied, monitorable risks
-- B.7 General Disclaimer — not-advice, dates, currency, stamps
-- B.8 China supplement (if China-listed) — CSRC/SAC independence statement
+| Status | What may be released |
+|---|---|
+| `preliminary` | Internal draft, explicitly no formal rating/target |
+| `target_ready` | Formal value/rating after all prerequisites pass |
+| `ownership_ready` | Target-ready plus liquidity and monitoring state |
+| `BLOCKED` | Nothing represented as cleared or publishable |
 
-**Any missing required section → CRITICAL → BLOCK.**
-Placeholder-filled sections → HIGH → fix before publishing.
+Do not infer personalized position size.
 
-## Severity → publish rule
+## Gate 3 — Eight-dimension adversarial review (Type B)
 
-| Level | Rule |
-|-------|------|
-| **CRITICAL** | **BLOCK** — fix root cause, re-run both checks |
-| **HIGH** | Publish with issue disclosed in limitations |
-| **MEDIUM** | Note the caveat |
-| **LOW** | Fix if easy |
+Treat the draft as anonymous work and score each dimension `PASS`, `WEAK`, or
+`FAIL` with quoted evidence:
 
-## Feedback routing (the self-iteration mechanism)
+1. **Structural completeness** — does the artifact answer its declared decision?
+2. **Input defensibility** — are material drivers anchored and contestable?
+3. **Internal consistency** — growth/reinvestment, margins/R&D, share/TAM, g/CoC?
+4. **Accounting integrity** — R&D, leases, SBC, one-offs, dilution, EV bridge?
+5. **Terminal-value scrutiny** — terminal share, g, ROC, fade, sensitivity?
+6. **Uncertainty handling** — scenarios/distribution, breakeven, thesis breakers?
+7. **Bias and decision quality** — rigorous bear case, variant perception, why now,
+   falsifier, and monitorable revisit rule?
+8. **Strategic-value discipline** — if invoked, are shareholder capture,
+   obligations, and externalities separated? Any externality included in the
+   target is a hard failure.
 
-When a CRITICAL or pattern of HIGHs is found, route to the root sub-skill:
+A loop cannot acquit its own Type-B judgment. Prefer a different-family or human
+reviewer and save the verdict artifact. If independent review is unavailable,
+mark the gate `UNVERIFIED`; release may continue only when all Type-A gates pass,
+circulation remains internal/unverified, and the limitation is explicit.
 
-| Issue type | Route to | Example directive |
-|-----------|----------|-------------------|
-| Voice/register/tone | `/write-report` | "¶3 and ¶7 use second-person; rewrite institutional" |
-| Missing depth elements | `/analyze-industry` `/analyze-company` `/analyze-theme` | "No 10-year leader rotation table" |
-| Input/assumption errors | `/build-assumptions` | "Revenue implies 112% TAM share in Y8; cap at 85%" |
-| Engine/calculation | `/run-valuation` | "Terminal growth 4% > riskfree 3%" |
-| Terminal/moat issues | `/durability-check` | "CAP 25 yrs vs 5-yr leader rotation" |
-| Triangulation errors | `/triangulate` | "Lenses averaged; rewrite as pattern interpretation" |
+## Gate 4 — Disclosure truthfulness
 
-**After fixing, re-run ALL THREE checks.** Iterate until:
-- Zero FAILs on `report_lint.py` (`--strict` for fresh reports)
-- Zero CRITICALs on self-audit
-- All disclosure sections B.1–B.7 (plus B.8 if China-listed) present and populated
-- HIGHs disclosed in report limitations
+Read `disclosure_mode` from the research package and report:
 
-## The psychological hurdle
+- `internal_research`: require sources, limitations, risks, dates, and not-advice
+  disclaimer. Reg AC, rating distribution, firm conflicts, compensation, and
+  independence statements must not be invented.
+- `publication_style_unverified`: require an explicit not-cleared-for-external-
+  circulation label; factual certification and negative conflict assertions are forbidden.
+- `verified_external_circulation`: require user-verified analyst/firm identity,
+  compensation/conflicts context, rating distribution, and applicable
+  jurisdiction. Then check Appendix B completely; any placeholder blocks release.
 
-It is harder to audit your own draft than a stranger's. Defeat this by
-**depersonalizing**: treat the draft as an anonymous third-party note handed to
-you for hostile review. The strongest self-audit finds the CRITICAL a competitor
-would have found first.
+Jurisdictional templates are formatting aids, not proof that a legal requirement
+applies. Do not state legal sufficiency unless the user supplies the relevant
+context and a qualified reviewer confirms it.
 
-## Pre-publish checklist
-- [ ] `report_lint.py` passes (FAILs cleared; `--strict` clean for fresh report)
-- [ ] **Disclosures & Certifications appendix complete** — B.1–B.7 all present
-      and populated (no "[Yes/No]" or "[XX]" placeholders)
-- [ ] **If China-listed: B.8 supplement present**
-- [ ] Seven dimensions scored on own draft with quoted evidence
-- [ ] No unresolved CRITICAL
-- [ ] HIGH issues disclosed
-- [ ] Value, price, rating, terminal %, price percentile, MoS buy-band, numbers
-      ledger all present
-- [ ] Report language is consistent across prose, rating box, charts, captions,
-      disclosure appendix, and PDF output
-- [ ] Bear case argued as hard as bull
-- [ ] Self-falsification woven into conclusion
-- [ ] valid-as-of / revisit-by stamped
+## Severity and routing
+
+| Severity | Release rule |
+|---|---|
+| `CRITICAL` | Block; fix root cause and rerun all affected gates |
+| `HIGH` | Block formal target/external release; may downgrade to preliminary if truthful |
+| `MEDIUM` | Disclose and assign a monitoring/revisit rule |
+| `LOW` | Fix when practical |
+
+Route to the originating stage:
+
+| Issue | Route |
+|---|---|
+| Voice, posture, disclosure text | `write-report` |
+| Missing or conflicting evidence | `research` / originating analysis stage |
+| Assumption/lineage mismatch | `build-assumptions` |
+| Engine/math/strategic capture | `run-valuation` |
+| Terminal/moat durability | `durability-check` |
+| Lens interpretation/variant perception | `triangulate` |
+| Chart manifest, paths, or coverage | `generate-charts` |
+
+After a fix, rerun the affected local check and every downstream gate. Never
+publish "highest-quality available" when a hard blocker remains.
 
 ## Output
 
+Save a machine-readable verdict, for example:
+
 ```json
 {
-  "gate_result": "PASS" | "BLOCKED",
-  "lint": { "fails": 0, "warns": 2 },
-  "self_audit": {
+  "schema_version": "equity-audit-state.v1",
+  "underwriting_status": "target_ready",
+  "circulation_status": "internal",
+  "disclosure_mode": "internal_research",
+  "disclosure_verified_by_user": false,
+  "type_a": {
+    "assumptions": "PASS",
+    "research_package": "PASS",
+    "valuation": "PASS",
+    "lint": "PASS",
+    "charts": "PASS",
+    "pdf": "PASS",
+    "artifacts": "PASS"
+  },
+  "type_b": {
+    "review_status": "PASS",
+    "reviewer_family": "different-family-or-human",
+    "dimensions": 8,
     "critical_count": 0,
-    "high_count": 1,
-    "medium_count": 3,
-    "low_count": 2,
-    "worst_dimension": "uncertainty_handling",
-    "verdict": "PUBLISHABLE_WITH_DISCLOSURE"
+    "high_count": 0
   },
-  "feedback_routing": [
-    { "target_skill": "/write-report", "issue": "Missing MoS buy-band in section 5", "severity": "HIGH" }
-  ]
+  "blockers": [],
+  "feedback_routing": []
 }
 ```
 
-## Adversarial Review Gate (meta-review)
+Validate this structure against `../../templates/schemas/audit-state.schema.json`,
+then run `python ../../scripts/release_decision.py TICKER_audit_state.json --json`.
+Only its returned posture may be represented to the user; callers must not
+reinterpret `BLOCKED` as publishable.
 
-### Gate classification
-
-| Check | Type | Reviewer | Rationale |
-|-------|------|----------|-----------|
-| `report_lint.py` | **Type-A** | Same-model (script) | Machine-checkable: exit code, grep counts |
-| 7-dim self-critique | **Type-B** | **Different-family reviewer or human review** | Requires taste/judgment of reasoning quality |
-
-### Cross-model verdict routing (Check 2)
-
-The 7-dim self-critique is a Type-B gate. The loop CANNOT self-acquit:
-
-```
-Primary Codex agent runs self-audit → produces draft audit scores →
-  → Route to a different-family reviewer or human reviewer with:
-    - The draft report text
-    - The 7-dim critique rubric (references/report-critique-rubric.md)
-    - The author's self-assessment scores
-  → Reviewer returns verdict artifact: verdicts/audit.json
-  → Orchestrator reads artifact:
-    - PASS → proceed to PDF
-    - REVISE → route to root sub-skill, re-run from there
-    - BLOCK → escalate to orchestrator
-```
-
-### Verdict artifact format
-
-```json
-{
-  "gate": "self-audit-7dim",
-  "type": "B",
-  "reviewer_model": "external-reviewer",
-  "reviewer_family": "openai",
-  "dimensions": {
-    "structural_completeness": {"score": "PASS", "author_score": "PASS", "agrees": true},
-    "input_defensibility": {"score": "PASS", "author_score": "WEAK", "agrees": false, "note": "..."},
-    "internal_consistency": {"score": "PASS", "author_score": "PASS", "agrees": true},
-    "accounting_integrity": {"score": "PASS", "author_score": "PASS", "agrees": true},
-    "terminal_value_scrutiny": {"score": "WEAK", "author_score": "PASS", "agrees": false, "note": "Terminal 82% not flagged; HIGH"},
-    "uncertainty_handling": {"score": "PASS", "author_score": "PASS", "agrees": true},
-    "bias_and_independence": {"score": "PASS", "author_score": "PASS", "agrees": true}
-  },
-  "overall_verdict": "PASS_WITH_HIGH",
-  "critical_count": 0,
-  "high_count": 1,
-  "high_details": ["Terminal value 82% of total not flagged prominently enough — disclose in limitations"],
-  "author_self_assessment_honest": false,
-  "author_inflated_dimensions": ["terminal_value_scrutiny"],
-  "recommendation": "PUBLISH_WITH_DISCLOSURE"
-}
-```
-
-### Meta-review criteria
-- [ ] **Cross-model verdict obtained:** Verdict artifact exists and is from a different
-  model family. Missing artifact → BLOCK.
-- [ ] **Self-assessment honesty checked:** The reviewer explicitly flags whether the
-  author's self-scores were inflated. If the author gave PASS on a dimension the reviewer scored WEAK →
-  the self-audit was dishonest → record this.
-- [ ] **Lint actually run:** Spot-check by Codex — does any "you"/"你" exist that lint
-  didn't flag?
-- [ ] **CRITICAL not dodged:** Codex checks: terminal growth vs riskfree, implied
-  share vs 100%, double-counted cash flows.
-- [ ] **Feedback routing correct:** If CRITICAL, does feedback point to correct root?
-
-### Fallback when cross-model unavailable
-
-If Codex cannot be reached:
-1. Record failure in LOOP-STATE.md
-2. Mark the Type-B gate as UNVERIFIED
-3. Publish with escalated disclosure: "Self-audit gate not independently verified"
-4. NEVER silently self-acquit with same-model fallback
-
-### Verdict thresholds
-- **PASS:** Lint passes (Type-A), cross-model returns PASS on all 7 dims.
-- **PASS-WITH-HIGH:** Cross-model returns HIGH(s) — disclose, proceed.
-- **REVISE:** Cross-model returns CRITICAL → route to root sub-skill.
-- **BLOCK:** Gate bypass attempted, cross-model unreachable without fallback record.
+Use `BLOCKED` when any Type-A failure, CRITICAL, disclosure verification gap for
+external circulation, or readiness blocker remains. A risk annotation cannot
+override this invariant.

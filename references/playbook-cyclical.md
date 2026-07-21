@@ -132,6 +132,28 @@ mean-reverting asset.
   set `sales_to_capital` so that maintenance is implicitly covered and growth capex earns
   the volume in the revenue path.
 
+### 5A. Strategic regime shifts are not ordinary cycles
+
+Normalization should not blind the analyst to a real change in the demand regime.
+Critical minerals, shipping capacity, energy infrastructure, defense supply chains,
+AI/data-center power demand, and other strategic bottlenecks can shift the mid-cycle
+anchor itself. The discipline is to separate **cycle placement** from **regime
+change**:
+
+- A spot-price spike, one congested route, or one-quarter margin surge is a cycle
+  signal; normalize it.
+- A durable policy mandate, multi-year grid/defense/AI capex wave, reserve
+  accumulation program, or supply-chain localization requirement may change the
+  mid-cycle deck; model it as a separate strategic scenario.
+- A state-backed strategic role can lower financing risk or improve project access,
+  but it can also impose supply obligations, price restraint, low-return capacity,
+  or geopolitical compliance costs.
+
+When that layer matters, read `references/strategic-value.md`, run
+`scripts/strategic_value.py`, and show the strategic value bridge. Do not bury the
+claim by raising terminal ROC or lowering WACC without explaining the transmission
+channel and the offsetting obligations.
+
 ## 6. Bear checklist + leading indicators (Munger: invert; watch incentives)
 Each vector paired with the leading indicator that **turns first**:
 1. **The capital cycle (the central one) — incentive flag, Munger.** Management is
@@ -191,6 +213,9 @@ is honest.** Keep it to that; do not drift into macro portfolio construction.
 - [ ] **Maintenance vs growth capex** separated; sustaining spend is not counted as growth.
 - [ ] The **reverse-DCF** is run and reported as a **peak/trough framing** ("the price
       implies a margin of X%, which is the [peak / mid / trough]").
+- [ ] If the thesis invokes national strategy, security of supply, or policy-backed
+      demand, the report separates cycle normalization from regime-shift value using
+      the strategic value bridge.
 - [ ] A **margin-of-safety band** is given around the normalized value (cyclicals deserve a
       wide band — see `monte_carlo.py` over margin and the price deck).
 - [ ] The final report follows `references/publishing-contract.md`: it states the

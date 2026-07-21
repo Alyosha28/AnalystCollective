@@ -1,0 +1,160 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://analystcollective.local/schemas/research-package.schema.json",
+  "title": "Public equity research package sidecar",
+  "type": "object",
+  "required": ["schema_version", "coverage", "issuer", "market_snapshot", "sources", "assumptions", "conflicts", "disclosure"],
+  "properties": {
+    "schema_version": {"const": "equity-research-package.v1"},
+    "coverage": {
+      "type": "object",
+      "required": ["mode", "audience", "underwriting_status", "circulation_status", "as_of"],
+      "properties": {
+        "mode": {"enum": ["full_initiation", "focused_valuation", "critique", "refresh", "research_skeleton"]},
+        "audience": {"enum": ["long_only", "buy_side", "sell_side", "model_first", "general"]},
+        "underwriting_status": {"enum": ["preliminary", "target_ready", "ownership_ready"]},
+        "circulation_status": {"enum": ["internal", "external"]},
+        "as_of": {"type": "string", "format": "date"}
+      },
+      "additionalProperties": true
+    },
+    "issuer": {
+      "type": "object",
+      "required": ["company", "ticker", "exchange", "security_type", "reporting_currency"],
+      "properties": {
+        "company": {"type": "string", "minLength": 1},
+        "ticker": {"type": "string", "minLength": 1},
+        "exchange": {"type": "string", "minLength": 1},
+        "security_type": {"type": "string", "minLength": 1},
+        "reporting_currency": {"type": "string", "minLength": 3},
+        "adr_ratio": {"type": ["number", "null"], "exclusiveMinimum": 0}
+      },
+      "additionalProperties": true
+    },
+    "market_snapshot": {
+      "type": "object",
+      "properties": {
+        "price": {"type": ["number", "null"]},
+        "price_as_of": {"type": ["string", "null"], "format": "date-time"},
+        "currency": {"type": ["string", "null"]},
+        "diluted_shares": {"type": ["number", "null"], "exclusiveMinimum": 0},
+        "shares_as_of": {"type": ["string", "null"], "format": "date"},
+        "cash": {"type": ["number", "null"]},
+        "debt": {"type": ["number", "null"]},
+        "balance_sheet_as_of": {"type": ["string", "null"], "format": "date"},
+        "source_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+      },
+      "additionalProperties": true
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source_id", "source_type", "reliability_tier", "title", "publisher", "locator", "as_of", "retrieved_at", "freshness_status"],
+        "properties": {
+          "source_id": {"type": "string", "pattern": "^SRC-[A-Za-z0-9_-]+$"},
+          "source_type": {"type": "string"},
+          "reliability_tier": {"enum": ["T0", "T1", "T2", "T3", "T4"]},
+          "title": {"type": "string", "minLength": 1},
+          "publisher": {"type": "string", "minLength": 1},
+          "locator": {"type": "string", "minLength": 1},
+          "as_of": {"type": "string", "format": "date"},
+          "retrieved_at": {"type": "string", "format": "date-time"},
+          "freshness_status": {"enum": ["current", "stale", "not_applicable"]}
+        },
+        "additionalProperties": true
+      }
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["input_path", "value", "unit", "as_of", "evidence_label", "source_ids", "basis", "transformation"],
+        "properties": {
+          "input_path": {"type": "string", "minLength": 1},
+          "value": {},
+          "unit": {"type": "string", "minLength": 1},
+          "as_of": {"type": "string", "format": "date"},
+          "evidence_label": {"enum": ["reported", "management_guidance", "provider_snapshot", "provider_consensus", "derived_calculation", "model_assumption", "derived_proxy"]},
+          "source_ids": {"type": "array", "minItems": 1, "items": {"type": "string"}, "uniqueItems": true},
+          "basis": {"type": "string", "minLength": 1},
+          "transformation": {"type": "string", "minLength": 1},
+          "confidence": {"enum": ["high", "medium", "low"]}
+        },
+        "additionalProperties": true
+      }
+    },
+    "conflicts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["conflict_id", "input_path", "source_ids", "severity", "status", "resolution_basis"],
+        "properties": {
+          "conflict_id": {"type": "string", "minLength": 1},
+          "input_path": {"type": "string", "minLength": 1},
+          "source_ids": {"type": "array", "minItems": 2, "items": {"type": "string"}, "uniqueItems": true},
+          "severity": {"enum": ["low", "medium", "high", "critical"]},
+          "status": {"enum": ["open", "resolved", "accepted_uncertainty"]},
+          "resolution_basis": {"type": "string"}
+        },
+        "additionalProperties": true
+      }
+    },
+    "disclosure": {
+      "type": "object",
+      "required": ["mode", "verified_by_user"],
+      "properties": {
+        "mode": {"enum": ["internal_research", "publication_style_unverified", "verified_external_circulation"]},
+        "verified_by_user": {"type": "boolean"},
+        "analyst_name": {"type": ["string", "null"]},
+        "firm_name": {"type": ["string", "null"]},
+        "conflicts_verified": {"type": "boolean"},
+        "rating_distribution_verified": {"type": "boolean"}
+      },
+      "additionalProperties": true
+    },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["role", "path", "sha256"],
+        "properties": {
+          "role": {"type": "string"},
+          "path": {"type": "string", "minLength": 1},
+          "sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"}
+        }
+      }
+    },
+    "liquidity": {
+      "type": "object",
+      "required": ["adv_20d", "adv_as_of", "source_ids"],
+      "properties": {
+        "adv_20d": {"type": "number", "exclusiveMinimum": 0},
+        "adv_as_of": {"type": "string", "format": "date"},
+        "source_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}}
+      },
+      "additionalProperties": true
+    },
+    "monitoring": {
+      "type": "object",
+      "required": ["revisit_by", "catalysts", "thesis_breakers"],
+      "properties": {
+        "revisit_by": {"type": "string", "format": "date"},
+        "catalysts": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "thesis_breakers": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+      },
+      "additionalProperties": true
+    },
+    "risk_snapshot": {
+      "type": "object",
+      "required": ["risk_free_rate", "as_of", "source_ids"],
+      "properties": {
+        "risk_free_rate": {"type": "number", "minimum": 0},
+        "as_of": {"type": "string", "format": "date"},
+        "source_ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}}
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}

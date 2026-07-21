@@ -1,16 +1,15 @@
 ---
-name: equity-research-analyst/research
+name: research
 description: >
-  Shared research agent 鈥?the single point for all web research, data gathering,
+  Shared research agent — the single point for all web research, data gathering,
   and fact-checking in the equity-research-analyst pipeline. Invoked by any sub-skill
-  that needs sourced, dated information. Centralizes research methodology so analysis
-  sub-skills focus on analysis, not data hunting.
-license: MIT
+  that needs sourced, dated information. Maintain stable source IDs, evidence
+  labels, conflict history, and field-level lineage in the research package.
 ---
 
 # Research Agent (Shared Utility)
 
-**Pipeline position:** Shared 鈥?invoked by any sub-skill that needs external data.
+**Pipeline position:** Shared — invoked by any sub-skill that needs external data.
 Centralizes all web research so analysis sub-skills stay focused on analysis.
 
 ## Why a dedicated research agent
@@ -32,8 +31,8 @@ The calling sub-skill provides a **research brief**:
 ```json
 {
   "topic": "What to research (specific, not vague)",
-  "depth": "quick" | "standard" | "deep",
-  "time_range": "last 2 quarters" | "last 5 years" | "10+ years",
+  "depth": "standard",
+  "time_range": "last 5 years",
   "required_data_points": ["list", "of", "specific", "numbers", "needed"],
   "sources_preferred": ["filings", "industry reports", "news"],
   "calling_skill": "analyze-industry"
@@ -44,8 +43,8 @@ The calling sub-skill provides a **research brief**:
 
 | Depth | When to use | Tools | Expected output |
 |-------|------------|-------|----------------|
-| **quick** | Single fact check, current price, latest quarter revenue | web search 脳 1-2 | 1-2 sourced data points |
-| **standard** | Sub-skill research (industry data, company history, TAM) | web search 脳 3-5 + web fetch 脳 1-2 | Multiple sourced data points with cross-references |
+| **quick** | Single fact check, current price, latest quarter revenue | web search × 1-2 | 1-2 sourced data points |
+| **standard** | Sub-skill research (industry data, company history, TAM) | web search × 3-5 + web fetch × 1-2 | Multiple sourced data points with cross-references |
 | **deep** | Material facts for valuation drivers, contested claims | deep research workflow if available + web search verification | Comprehensive, multi-source, cross-verified |
 
 ## Research workflow
@@ -59,25 +58,26 @@ The calling sub-skill provides a **research brief**:
 
 **Standard path (most sub-skill research):**
 ```
-web search 脳 2-3 (different angles)
-    鈫?
+web search × 2-3 (different angles)
+    ↓
 Identify primary sources (filings, earnings calls, industry reports)
-    鈫?
+    ↓
 web fetch primary sources for exact numbers
-    鈫?
-Cross-reference: do two independent sources agree on the key numbers?
-    鈫?
-If numbers diverge >10%: flag the divergence, use the more reliable source
+    ↓
+Cross-reference: do independent sources agree on the key numbers?
+    ↓
+If material numbers diverge: retain both in the conflict register, then state the
+working value and resolution basis; never overwrite the disagreement silently
 ```
 
 **Deep path (valuation-critical facts):**
 ```
 Invoke deep research workflow if available with the specific question
-    鈫?
+    ↓
 Extract the key data points + source list
-    鈫?
+    ↓
 web search to independently verify the 2-3 most critical numbers
-    鈫?
+    ↓
 Flag any deep research claims that can't be independently confirmed
 ```
 
@@ -86,33 +86,45 @@ Flag any deep research claims that can't be independently confirmed
 Every data point returned MUST carry:
 ```json
 {
+  "source_id": "SRC-NVDA-10K-2024",
   "value": 26914,
-  "unit": "$ millions",
-  "source": "NVIDIA 10-K FY2024",
-  "source_url": "https://...",
-  "tier": "audited",
-  "as_of_date": "2024-01-28",
+  "unit": "USD millions",
+  "period": "FY2024",
+  "source_type": "exchange_filing",
+  "reliability_tier": "T0",
+  "evidence_label": "reported",
+  "title": "NVIDIA 10-K FY2024",
+  "locator": "https://...",
+  "as_of": "2024-01-28",
+  "retrieved_at": "2026-07-20T10:00:00+08:00",
+  "freshness_status": "current",
   "cross_referenced": true,
-  "cross_reference_source": "Bloomberg terminal"
+  "cross_reference_source_ids": ["SRC-NVDA-DATA-2024"]
 }
 ```
 
-**Source tiers (mandatory 鈥?same as the main skill's data confidence system):**
-- `audited` 鈥?From company filings (10-K, 20-F, annual report)
-- `management-guidance` 鈥?Company's forward guidance (earnings call, investor day)
-- `sell-side-consensus` 鈥?Consensus estimates (Visible Alpha, Bloomberg consensus)
-- `third-party-aggregator` 鈥?yfinance, Wind, Capital IQ, Statista
-- `industry-report` 鈥?Gartner, IDC, McKinsey, SemiAnalysis, etc.
-- `news-reporting` 鈥?Reuters, Bloomberg, CNBC, Caixin, etc.
-- `own-estimate` 鈥?Your inference/judgment (explicitly labeled)
+Use the T0-T4 reliability tiers in
+`../../references/publishing-contract.md`. Keep these orthogonal:
+
+- `source_type`: filing, regulatory data, company primary, consensus provider,
+  industry body, news, aggregator, derived work, proxy, and so on;
+- `reliability_tier`: T0-T4;
+- `evidence_label`: reported, management guidance, provider snapshot, provider
+  consensus, derived calculation, model assumption, or derived proxy;
+- `freshness_status`: current, stale, or not applicable;
+- confidence: high, medium, or low when useful.
+
+Connector success, search-result snippets, and provider availability are not
+evidence classes. Never relabel a calculation or proxy as provider consensus.
 
 ### 4. Flag what's NOT found
 
-Research that finds nothing useful is still useful 鈥?it tells the analyst the
+Research that finds nothing useful is still useful — it tells the analyst the
 data gap exists. Always report:
 - What was searched for but NOT found
 - What data exists but is stale (beyond acceptable vintage)
 - What data is behind paywalls (exists but inaccessible)
+- Provider attempt state: available, partial, empty, unavailable, or error
 
 ## Output format
 
@@ -121,8 +133,8 @@ data gap exists. Always report:
 **Depth:** standard | **Date of search:** [today]
 
 ### Findings
-| # | Data point | Value | Unit | Source | Tier | As-of date | Cross-ref |
-|---|-----------|-------|------|--------|------|-----------|-----------|
+| ID | Data point | Value | Unit/period | Source ID | Tier/label | As-of | Cross-ref |
+|---|---|---|---|---|---|---|---|
 | 1 | ... | ... | ... | ... | ... | ... | ... |
 
 ### Key narrative
@@ -140,6 +152,9 @@ data gap exists. Always report:
 further confirmation, what low/base/high range is supported by the data]
 ```
 
+Also update `TICKER_research_package.json`: source register, assumption/evidence
+entries, and conflict register. A prose source list alone is not lineage.
+
 ## Which sub-skills invoke this
 
 | Calling sub-skill | Typical research brief | Depth |
@@ -156,22 +171,28 @@ further confirmation, what low/base/high range is supported by the data]
 ## Adversarial Review Gate
 
 ### Review criteria
-- [ ] **Every data point annotated:** value, unit, source, tier, as-of date.
-  Missing annotation 鈫?REVISE.
+- [ ] **Every data point annotated:** stable source ID, value, unit/period,
+  source type, T0-T4 tier, evidence label, locator, as-of, and retrieval date.
+  Missing annotation → REVISE.
 - [ ] **Cross-referencing attempted:** At least 2 independent sources for
   valuation-critical numbers (>5% of intrinsic value sensitivity). Single-source
-  critical data 鈫?REVISE (flag as single-source risk).
+  critical data → REVISE (flag as single-source risk).
 - [ ] **Recency:** Data is within the acceptable vintage for the brief.
-  Stale data 鈫?flag prominently, do not silently use.
-- [ ] **Tier accuracy:** `audited` only for actual filing data. Aggregator data
-  tagged as `audited` 鈫?REVISE.
+  Stale data → flag prominently, do not silently use.
+- [ ] **Tier accuracy:** T0 only for actual filing/regulatory facts. Aggregator
+  data tagged T0 → REVISE.
+- [ ] **Conflict retention:** materially different values remain inspectable with
+  resolution basis. Silent overwrite → BLOCK.
+- [ ] **Lineage gate:** source IDs and material assumptions pass
+  `validate_research_package.py`.
 - [ ] **Data gaps reported:** What was searched for but not found is stated.
-  Silent omission 鈫?REVISE.
+  Silent omission → REVISE.
 - [ ] **Source reliability:** Paywalled, biased, or secondary sources flagged.
 
 ### Common failure modes
-- Numbers without sources (most common 鈥?"the AI market is $500B")
-- Aggregator data passed off as audited
+- Numbers without sources (most common — "the AI market is $500B")
+- Aggregator data passed off as T0/filing-verified
+- Derived proxy passed off as provider consensus
 - Stale data used without flagging
 - Single-source critical numbers without cross-reference
 - Search too narrow (one angle, missing the obvious counter-source)
@@ -183,9 +204,10 @@ further confirmation, what low/base/high range is supported by the data]
   missed publicly available filings.
 
 ## Self-check (run before submitting to review)
-- [ ] Every data point has source + tier + date
+- [ ] Every data point has stable source ID and structured provenance
 - [ ] Critical numbers (>5% value sensitivity) cross-referenced with 2+ sources
 - [ ] Data recency is within acceptable vintage
 - [ ] Data gaps explicitly reported
 - [ ] Source reliability concerns flagged
 - [ ] Output explicitly states implications for the calling sub-skill
+- [ ] Research package source/conflict registers are updated and validate

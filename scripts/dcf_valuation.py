@@ -19,8 +19,10 @@ Run directly to value an assumptions JSON:
 from __future__ import annotations
 
 import json
+import math
 import sys
 from dataclasses import dataclass
+from typing import Optional
 
 try:
     from valuation_inputs import ValuationInputs, load_inputs
@@ -56,7 +58,7 @@ class DCFResult:
     value_per_share: float
     going_concern_value_per_share: float
     terminal_revenue: float
-    terminal_pct_of_value: float
+    terminal_pct_of_value: Optional[float]
 
     def summary(self) -> str:
         lines = [
@@ -75,7 +77,9 @@ class DCFResult:
             f"Terminal revenue (yr {self.rows[-1].year}):   {self.terminal_revenue:>15,.0f} $M",
             f"PV of explicit FCFF:               {self.pv_fcff_sum:>15,.0f} $M",
             f"PV of terminal value:              {self.pv_terminal_value:>15,.0f} $M "
-            f"({self.terminal_pct_of_value:.0%} of operating value)",
+            f"({self.terminal_pct_of_value:.0%} of operating value)"
+            if self.terminal_pct_of_value is not None
+            else f"PV of terminal value:              {self.pv_terminal_value:>15,.0f} $M (share undefined)",
             f"Operating asset value:             {self.operating_asset_value:>15,.0f} $M",
             f"Equity value:                      {self.equity_value:>15,.0f} $M",
             "=" * 64,
@@ -174,6 +178,21 @@ def value(inp: ValuationInputs) -> DCFResult:
     p = inp.failure_probability
     vps = (1.0 - p) * going_concern_ps + p * inp.failure_value_per_share
 
+    published_numbers = [
+        tv, pv_tv, pv_sum, operating, equity, going_concern_ps, vps, revs[n],
+    ]
+    published_numbers.extend(
+        value
+        for row in rows
+        for value in (
+            row.revenue, row.growth, row.margin, row.ebit, row.after_tax_ebit,
+            row.reinvestment, row.fcff, row.cost_of_capital,
+            row.discount_factor, row.pv_fcff,
+        )
+    )
+    if not all(math.isfinite(float(number)) for number in published_numbers):
+        raise ValueError("valuation produced a non-finite published output")
+
     return DCFResult(
         company=inp.company,
         valuation_date=inp.valuation_date,
@@ -186,25 +205,30 @@ def value(inp: ValuationInputs) -> DCFResult:
         value_per_share=vps,
         going_concern_value_per_share=going_concern_ps,
         terminal_revenue=revs[n],
-        terminal_pct_of_value=pv_tv / operating if operating > 0 else float("nan"),
+        terminal_pct_of_value=pv_tv / operating if operating > 0 else None,
     )
 
 
 def _main(argv) -> int:
-    if len(argv) < 2:
+    paths = [arg for arg in argv[1:] if not arg.startswith("--")]
+    if not paths:
         print(__doc__)
         return 1
-    inp = load_inputs(argv[1])
+    inp = load_inputs(paths[0])
     result = value(inp)
-    print(result.summary())
     if "--json" in argv:
         print(json.dumps({
+            "company": result.company,
+            "valuation_date": result.valuation_date,
             "value_per_share": result.value_per_share,
+            "going_concern_value_per_share": result.going_concern_value_per_share,
             "operating_asset_value": result.operating_asset_value,
             "equity_value": result.equity_value,
             "terminal_revenue": result.terminal_revenue,
             "terminal_pct_of_value": result.terminal_pct_of_value,
-        }, indent=2))
+        }, indent=2, allow_nan=False))
+    else:
+        print(result.summary())
     return 0
 
 

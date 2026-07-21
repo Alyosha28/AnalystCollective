@@ -1,0 +1,8 @@
+interface:
+  display_name: "Equity Research Analyst"
+  short_description: "Evidence-backed public-equity underwriting"
+  brand_color: "#17324D"
+  default_prompt: "Use $equity-research-analyst to underwrite this listed company with source lineage, readiness gates, valuation, and a decision-focused report."
+
+policy:
+  allow_implicit_invocation: true

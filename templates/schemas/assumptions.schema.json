@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://analystcollective.local/schemas/assumptions.schema.json",
+  "title": "Intrinsic DCF assumptions",
+  "type": "object",
+  "required": [
+    "company",
+    "valuation_date",
+    "base_revenue",
+    "revenue_growth",
+    "base_operating_margin",
+    "target_operating_margin",
+    "margin_convergence_year",
+    "sales_to_capital",
+    "tax_rate",
+    "cost_of_capital_initial",
+    "cost_of_capital_terminal",
+    "coc_glide_start_year",
+    "coc_glide_end_year",
+    "terminal_growth",
+    "terminal_roc",
+    "cash",
+    "debt",
+    "shares_outstanding"
+  ],
+  "properties": {
+    "company": {"type": "string", "minLength": 1},
+    "valuation_date": {"type": "string", "format": "date"},
+    "base_revenue": {"type": "number", "exclusiveMinimum": 0},
+    "revenue_growth": {
+      "type": "array",
+      "minItems": 2,
+      "items": {"type": "number", "exclusiveMinimum": -1}
+    },
+    "base_operating_margin": {"type": "number"},
+    "target_operating_margin": {"type": "number"},
+    "margin_convergence_year": {"type": "integer", "minimum": 1},
+    "sales_to_capital": {"type": "number", "exclusiveMinimum": 0},
+    "tax_rate": {"type": "number", "minimum": 0, "exclusiveMaximum": 1},
+    "cost_of_capital_initial": {"type": "number", "exclusiveMinimum": 0},
+    "cost_of_capital_terminal": {"type": "number", "exclusiveMinimum": 0},
+    "coc_glide_start_year": {"type": "integer", "minimum": 1},
+    "coc_glide_end_year": {"type": "integer", "minimum": 2},
+    "terminal_growth": {"type": "number", "minimum": 0},
+    "terminal_roc": {"type": "number", "exclusiveMinimum": 0},
+    "cash": {"type": "number"},
+    "debt": {"type": "number"},
+    "shares_outstanding": {"type": "number", "exclusiveMinimum": 0},
+    "minority_interests": {"type": "number", "default": 0},
+    "nonoperating_assets": {"type": "number", "default": 0},
+    "failure_probability": {"type": "number", "minimum": 0, "maximum": 1},
+    "failure_value_per_share": {"type": "number"},
+    "effective_tax_rate": {"type": ["number", "null"], "minimum": 0, "exclusiveMaximum": 1},
+    "tax_convergence_year": {"type": "integer", "minimum": 1},
+    "segments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "base_revenue"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "base_revenue": {"type": "number", "minimum": 0},
+          "tam_path": {"type": ["array", "null"], "items": {"type": "number", "minimum": 0}},
+          "share_path": {"type": ["array", "null"], "items": {"type": "number", "minimum": 0}},
+          "revenue_path": {"type": ["array", "null"], "items": {"type": "number", "minimum": 0}}
+        },
+        "oneOf": [
+          {"required": ["revenue_path"]},
+          {"required": ["tam_path", "share_path"]}
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "patternProperties": {
+    "^_": {}
+  },
+  "additionalProperties": false
+}
