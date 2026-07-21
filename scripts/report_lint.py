@@ -37,7 +37,7 @@ HEADING = re.compile(r"^\s*#")
 # numeric token: $1,234.5 / 40% / 267bn / 1.15x ...
 NUMERIC = re.compile(r"\$?\d[\d,]*(?:\.\d+)?\s?(?:%|bn|billion|m|million|x)?", re.IGNORECASE)
 SOURCE_MARKER = re.compile(
-    r"\[\^|\]\(|\(source|audited|guidance|consensus|estimate|filing|10-?[KQ]|"
+    r"\bSRC-[A-Za-z0-9_-]+\b|\[\^|\]\(|\(source|audited|guidance|consensus|estimate|filing|10-?[KQ]|"
     r"http|来源|审计|指引|测算|管理层|彭博|bloomberg",
     re.IGNORECASE,
 )
@@ -55,6 +55,30 @@ def _is_emoji(ch: str) -> bool:
 
 def _present(text: str, *patterns: str) -> bool:
     return any(re.search(p, text, re.IGNORECASE) for p in patterns)
+
+
+def _contract_value(text: str, key: str) -> str | None:
+    match = re.search(
+        rf"(?im)^\s*(?:[-*]\s*)?{re.escape(key)}\s*[:=：]\s*([A-Za-z0-9_-]+)\s*$",
+        text,
+    )
+    return match.group(1).lower() if match else None
+
+
+def _underwriting_status(text: str) -> str | None:
+    return _contract_value(text, "underwriting_status")
+
+
+def _disclosure_mode(text: str) -> str | None:
+    return _contract_value(text, "disclosure_mode")
+
+
+def _valuation_archetype(text: str) -> str:
+    return _contract_value(text, "valuation_archetype") or "standard"
+
+
+def _coverage_mode(text: str) -> str:
+    return _contract_value(text, "coverage_mode") or "full_initiation"
 
 
 def _looks_like_chinese_report(text: str) -> bool:
@@ -156,8 +180,49 @@ def rule_chinese_template_language(text: str, lines):
 
 def rule_required_fail(text):
     out = []
-    if not _present(text, r"not.*invest(ment)? advice", r"educational", r"非投资建议", r"投资建议"):
+    if not _present(text, r"not.*invest(ment)? advice", r"educational", r"非投资建议", r"不构成投资建议"):
         out.append(Finding("FAIL", "missing-disclaimer", None, "no investment-advice disclaimer found"))
+    if _underwriting_status(text) == "preliminary":
+        has_preliminary_label = _present(text, r"\bpreliminary\b", r"初步研究", r"初步")
+        has_no_rating = _present(text, r"\bno (?:formal )?rating\b", r"暂无评级", r"不设评级", r"无正式评级")
+        has_no_target = _present(text, r"\bno (?:formal )?(?:price )?target\b", r"暂无目标价", r"不设目标价", r"无正式目标价")
+        if not (has_preliminary_label and has_no_rating and has_no_target):
+            out.append(Finding("FAIL", "preliminary-not-labelled", None, "preliminary work must explicitly state both no formal rating and no formal price target"))
+        formal_rating = re.search(
+            r"(?im)^\s*(?:[-*]\s*)?(?:rating|recommendation|评级|投资建议)\s*[:=：]\s*"
+            r"(?:BUY|SELL|HOLD|REDUCE|ACCUMULATE|OVERWEIGHT|UNDERWEIGHT|NEUTRAL|"
+            r"买入|卖出|增持|减持|持有|中性)\b|"
+            r"^\s*\|\s*(?:rating|recommendation|评级|投资建议)\s*\|\s*"
+            r"(?:BUY|SELL|HOLD|REDUCE|ACCUMULATE|OVERWEIGHT|UNDERWEIGHT|NEUTRAL|"
+            r"买入|卖出|增持|减持|持有|中性)\s*\||"
+            r"\b(?:we|i|the\s+analyst)\s+(?:currently\s+)?(?:rate|recommend)\s+"
+            r"(?:the\s+)?(?:shares?|stock|company)?\s*(?:as\s+)?"
+            r"(?:BUY|SELL|HOLD|REDUCE|ACCUMULATE|OVERWEIGHT|UNDERWEIGHT|NEUTRAL)\b|"
+            r"\b(?:our|the)\s+(?:formal\s+)?rating\s+(?:is|remains)\s+"
+            r"(?:BUY|SELL|HOLD|REDUCE|ACCUMULATE|OVERWEIGHT|UNDERWEIGHT|NEUTRAL)\b|"
+            r"(?:给予|维持).{0,30}(?:买入|卖出|增持|减持|持有|中性)评级|"
+            r"评级(?:为|：|:).{0,10}(?:买入|卖出|增持|减持|持有|中性)",
+            text,
+        )
+        formal_target = re.search(
+            r"(?im)^\s*(?:[-*]\s*)?(?:price\s+target|target\s+price|目标价)\s*[:=：]\s*"
+            r"(?!none\b|n/?a\b|no\b|暂无|不设|无正式)[^\n]+|"
+            r"\b(?:our|the)\s+(?:price\s+)?target\s+(?:is|of)\s+[$€£¥]?\s*\d|"
+            r"^\s*\|\s*(?:price\s+target|target\s+price|目标价)\s*\|\s*"
+            r"(?!none\b|n/?a\b|no\b|暂无|不设|无正式)[^|]+\|",
+            text,
+        )
+        if formal_rating:
+            out.append(Finding("FAIL", "preliminary-formal-rating", None, formal_rating.group(0).strip()[:120]))
+        if formal_target:
+            out.append(Finding("FAIL", "preliminary-formal-target", None, formal_target.group(0).strip()[:120]))
+        if not re.search(
+            r"(?im)(?:current\s+(?:market\s+)?price|market\s+price|现价|当前股价|股价)"
+            r"\s*(?:[:=：]|\|)\s*(?:USD|HKD|CNY|RMB|HK\$|[$€£¥])?\s*\d",
+            text,
+        ):
+            out.append(Finding("FAIL", "missing-current-price", None, "no current market price context found"))
+        return out
     if not _present(text, r"\brating\b", r"评级", r"\b(BUY|SELL|HOLD|REDUCE|ACCUMULATE|OVERWEIGHT|UNDERWEIGHT|NEUTRAL)\b",
                     r"买入|卖出|增持|减持|中性|持有"):
         out.append(Finding("FAIL", "missing-stance", None, "no rating / stance line found"))
@@ -193,6 +258,18 @@ def rule_chart_coverage(text, report_path=None):
         import os as _os
         report_dir = _os.path.dirname(_os.path.abspath(report_path))
         figs_dir = _os.path.join(report_dir, "figs")
+        # Broken references fail even if the entire figs/ directory is absent.
+        for r in refs:
+            candidates = [
+                _os.path.join(report_dir, r),
+                _os.path.join(report_dir, f"{r}.png"),
+                _os.path.join(report_dir, f"{r}.svg"),
+            ]
+            if not any(_os.path.exists(c) for c in candidates):
+                out.append(Finding(
+                    "FAIL", "broken-chart-ref", None,
+                    f"image reference '{r}' points to a file that does not exist",
+                ))
         if _os.path.isdir(figs_dir):
             chart_files = [
                 f for f in _os.listdir(figs_dir)
@@ -204,20 +281,6 @@ def rule_chart_coverage(text, report_path=None):
                 chart_stems.add(stem)
                 # Also add with figs/ prefix for matching
                 chart_stems.add(f"figs/{stem}")
-
-            # FAIL: image reference points to non-existent file
-            for r in refs:
-                # Resolve: try figs/r, figs/r.png, figs/r.svg
-                candidates = [
-                    _os.path.join(report_dir, r),
-                    _os.path.join(report_dir, f"{r}.png"),
-                    _os.path.join(report_dir, f"{r}.svg"),
-                ]
-                if not any(_os.path.exists(c) for c in candidates):
-                    out.append(Finding(
-                        "FAIL", "broken-chart-ref", None,
-                        f"image reference '{r}' points to a file that does not exist"
-                    ))
 
             # WARN: chart files exist but aren't referenced
             unreferenced = []
@@ -238,20 +301,29 @@ def rule_chart_coverage(text, report_path=None):
 
 def rule_required_warn(text, lines):
     out = []
-    if not _present(text, r"margin of safety", r"安全边际", r"\bMoS\b", r"buy-band", r"accumulate below", r"增持线"):
+    preliminary = _underwriting_status(text) == "preliminary"
+    archetype = _valuation_archetype(text)
+    short_mode = _coverage_mode(text) in {"refresh", "critique", "research_skeleton"}
+    if not preliminary and not _present(text, r"margin of safety", r"安全边际", r"\bMoS\b", r"buy-band", r"accumulate below", r"增持线"):
         out.append(Finding("WARN", "missing-mos-band", None, "no margin-of-safety buy-band"))
     if not _present(text, r"as of", r"valid[- ]as[- ]of", r"截至", r"revisit"):
         out.append(Finding("WARN", "missing-valid-as-of", None, "no valid-as-of / revisit-by stamp"))
-    has_ledger = _present(text, r"ledger", r"数字台账", r"来源台账", r"sources?:")
-    has_ledger = has_ledger or _present(
+    has_ledger_label = _present(text, r"ledger", r"数字台账", r"来源台账", r"sources?:")
+    has_ledger_label = has_ledger_label or _present(
         text,
         r"数据台账", r"数字台账", r"来源台账", r"关键来源链接", r"来源\s*/\s*置信度",
     )
+    source_ids = set(re.findall(r"\bSRC-[A-Za-z0-9_-]+\b", text))
+    has_ledger = has_ledger_label and bool(source_ids)
     if not has_ledger:
-        out.append(Finding("WARN", "missing-numbers-ledger", None, "no numbers ledger / source list"))
-    if not _present(text, r"terminal"):
+        message = (
+            "ledger/source heading exists but contains no stable SRC-* IDs"
+            if has_ledger_label else "no numbers ledger / source list with stable SRC-* IDs"
+        )
+        out.append(Finding("WARN", "missing-numbers-ledger", None, message))
+    if not preliminary and not short_mode and archetype not in {"financials", "holding-company", "holding_company", "sotp"} and not _present(text, r"terminal"):
         out.append(Finding("WARN", "missing-terminal-pct", None, "terminal-value share not discussed"))
-    if not _present(text, r"percentile", r"分位"):
+    if not preliminary and not short_mode and archetype not in {"financials", "holding-company", "holding_company", "sotp"} and not _present(text, r"percentile", r"分位"):
         out.append(Finding("WARN", "missing-price-percentile", None, "price-in-distribution percentile not shown"))
 
     # table density
@@ -457,6 +529,94 @@ def rule_disclosure_requirements(text, lines):
             out.append(Finding("WARN", "disclosure-missing-china-info-source", None,
                 "China-listed name detected but B.8 information source statement (信息来源声明) missing"))
 
+    mode = _disclosure_mode(text)
+    if mode in {"internal_research", "publication_style_unverified"}:
+        regulatory_rules = {
+            "disclosure-missing-certification",
+            "disclosure-incomplete-certification",
+            "disclosure-missing-rating-distribution",
+            "disclosure-incomplete-rating-distribution",
+            "disclosure-missing-conflicts",
+            "disclosure-incomplete-conflicts",
+            "disclosure-missing-china-independence",
+            "disclosure-missing-china-info-source",
+        }
+        if _underwriting_status(text) == "preliminary":
+            regulatory_rules.add("disclosure-missing-meaning-of-ratings")
+        out = [finding for finding in out if finding.rule not in regulatory_rules]
+    return out
+
+
+def rule_release_contract(text: str) -> list[Finding]:
+    """Enforce explicit readiness/disclosure modes without inventing attestations."""
+    out = []
+    underwriting = _underwriting_status(text)
+    if underwriting not in {"preliminary", "target_ready", "ownership_ready"}:
+        out.append(Finding(
+            "WARN", "missing-underwriting-status", None,
+            "declare underwriting_status: preliminary|target_ready|ownership_ready",
+        ))
+
+    mode = _disclosure_mode(text)
+    allowed = {
+        "internal_research",
+        "publication_style_unverified",
+        "verified_external_circulation",
+    }
+    if mode not in allowed:
+        out.append(Finding(
+            "WARN", "missing-disclosure-mode", None,
+            "declare disclosure_mode: internal_research|publication_style_unverified|verified_external_circulation",
+        ))
+        return out
+
+    certification_claim = _present(
+        text,
+        r"\bI,?\s+[^\n]{1,80}\bcertify\b",
+        r"\b(?:the|this)\s+analyst\s+(?:hereby\s+)?certif(?:y|ies)\b",
+        r"\bviews\s+(?:expressed\s+)?(?:in this report\s+)?accurately reflect\b",
+        r"no part of[^\n]{0,120}compensation",
+        r"compensation\s+(?:was|is)\s+not\s+(?:directly\s+or\s+indirectly\s+)?related",
+        r"\b(?:we|the analyst|the firm)\s+(?:has|have)\s+no\s+(?:material\s+)?conflicts?\b",
+        r"\bno\s+(?:material\s+)?conflicts?\s+of\s+interest\b",
+        r"不存在(?:重大)?利益冲突|无(?:重大)?利益冲突",
+        r"本人[^\n]{0,40}(?:认证|证明)",
+        r"薪酬[^\n]{0,80}(?:无关|不相关)",
+    )
+    if mode in {"internal_research", "publication_style_unverified"} and certification_claim:
+        out.append(Finding(
+            "FAIL", "unverified-certification-claim", None,
+            "unverified disclosure modes must not assert analyst certification, compensation, or conflicts as fact",
+        ))
+
+    if mode == "publication_style_unverified" and not _present(
+        text,
+        r"not (?:cleared|approved) for external circulation",
+        r"not for external circulation",
+        r"未经批准不得对外传播",
+        r"不得对外流转",
+    ):
+        out.append(Finding(
+            "FAIL", "unverified-external-label-missing", None,
+            "publication_style_unverified must state that it is not cleared for external circulation",
+        ))
+
+    if mode == "verified_external_circulation":
+        if _contract_value(text, "disclosure_verified_by_user") != "true":
+            out.append(Finding(
+                "FAIL", "external-disclosure-not-verified", None,
+                "verified external circulation requires disclosure_verified_by_user: true",
+            ))
+        placeholder = re.search(
+            r"\[(?:Analyst Name|Firm Name|XX|Yes\s*/\s*No|Quarter-End Date|Publication Date|[^\]]*TBD[^\]]*)\]",
+            text,
+            re.IGNORECASE,
+        )
+        if placeholder:
+            out.append(Finding(
+                "FAIL", "external-disclosure-placeholder", None,
+                f"unresolved external disclosure placeholder: {placeholder.group(0)}",
+            ))
     return out
 
 
@@ -499,21 +659,46 @@ def rule_terminal_growth_constraint(text: str) -> list[Finding]:
 
 
 def rule_multi_lens_present(text: str) -> list[Finding]:
-    """C1-C4: at least 3 of DCF/reverse-DCF/MC/comps lenses present."""
-    checks = [
-        ("DCF", _present(text, r"DCF|FCFF|折现现金流")),
-        ("reverse-DCF", _present(text, r"反向.*DCF|reverse.*DCF|implied.*price|价格隐含")),
-        ("Monte Carlo", _present(text, r"蒙特卡洛|Monte Carlo|monte.*carlo")),
-        ("comps/football", _present(text, r"可比公司|comps|football|足球场|EV/Sales|P/E")),
-    ]
+    """Require independent lenses appropriate to the declared archetype."""
+    archetype = _valuation_archetype(text)
+    if archetype == "financials":
+        checks = [
+            ("excess-return/RIM", _present(text, r"residual income|excess return|RIM|剩余收益|超额收益")),
+            ("DDM", _present(text, r"\bDDM\b|dividend discount|股利折现")),
+            ("P/B comps", _present(text, r"P/?B|price.to.book|市净率|可比银行|可比保险")),
+        ]
+        minimum = 2
+    elif archetype in {"holding-company", "holding_company", "sotp"}:
+        checks = [
+            ("SOTP/NAV", _present(text, r"SOTP|sum.of.the.parts|NAV|分部估值|资产净值")),
+            ("holdco discount/stub", _present(text, r"holdco discount|holding company discount|stub|控股折价")),
+            ("core/comps", _present(text, r"DCF|FCFF|可比公司|comps|P/E|EV/")),
+        ]
+        minimum = 2
+    elif archetype == "cyclical":
+        checks = [
+            ("normalized DCF", _present(text, r"normalized DCF|mid.?cycle DCF|周期.*DCF|归一化.*DCF")),
+            ("asset NPV", _present(text, r"asset NPV|NAV|资产.*净现值")),
+            ("mid-cycle multiple", _present(text, r"mid.?cycle.*EV/EBITDA|中周期.*倍数")),
+            ("reverse commodity", _present(text, r"implied commodity|implied price deck|隐含.*价格")),
+        ]
+        minimum = 3
+    else:
+        checks = [
+            ("DCF", _present(text, r"DCF|FCFF|折现现金流")),
+            ("reverse-DCF", _present(text, r"反向.*DCF|reverse.*DCF|implied.*price|价格隐含")),
+            ("Monte Carlo", _present(text, r"蒙特卡洛|Monte Carlo|monte.*carlo")),
+            ("comps/football", _present(text, r"可比公司|comps|football|足球场|EV/Sales|P/E")),
+        ]
+        minimum = 3
     present_lenses = [name for name, ok in checks if ok]
-    if len(present_lenses) < 3:
+    if len(present_lenses) < minimum:
         missing = [name for name, ok in checks if not ok]
         return [Finding(
             "WARN", "multi-lens-incomplete", None,
             f"Only {len(present_lenses)}/4 valuation lenses present "
             f"({', '.join(present_lenses)}). Missing: {', '.join(missing)}. "
-            f"Damodaran framework requires >=3 independent lenses."
+            f"Declared archetype '{archetype}' requires >={minimum} independent lenses."
         )]
     return []
 
@@ -713,6 +898,102 @@ def rule_wacc_stacking_explained(text: str) -> list[Finding]:
     return []
 
 
+def rule_strategic_value_capture(text: str) -> list[Finding]:
+    """Strategic-value claims must be tied to shareholder capture.
+
+    Reports often overstate "national strategy" by adding a vague premium to the
+    target price. This rule does not judge the size of the premium; it checks that
+    the report separates shareholder-capturable value from externalities and the
+    obligations that may offset policy support.
+    """
+    strategic_mentioned = _present(
+        text,
+        r"战略价值", r"国家战略", r"战略性", r"关键矿产", r"供应链安全",
+        r"能源安全", r"航运安全", r"海运保障", r"critical minerals?",
+        r"supply chain security", r"national security", r"strategic value",
+    )
+    if not strategic_mentioned:
+        return []
+
+    missing = []
+    if not _present(text, r"股东可捕获", r"可捕获", r"shareholder.*capture", r"capturable"):
+        missing.append("股东可捕获价值")
+    if not _present(text, r"外部性", r"不进入目标价", r"excluded.*target", r"国家.*外部"):
+        missing.append("国家/社会外部性剔除")
+    if not _present(text, r"战略义务", r"政策约束", r"保供", r"低回报", r"obligation"):
+        missing.append("战略义务或政策约束折价")
+    if not _present(text, r"战略价值桥", r"strategic_value_bridge", r"价值桥"):
+        missing.append("战略价值桥")
+
+    if not _present(
+        text,
+        r"\bFCFF\b", r"\bWACC\b", r"\boption(?: value)?\b", r"\bdistribution\b",
+        r"cash.?flow", r"现金流", r"期权", r"分红", r"资本成本",
+    ):
+        missing.append("FCFF/WACC/option/distribution transmission channel")
+
+    if missing:
+        return [Finding(
+            "WARN",
+            "strategic-value-not-captured",
+            None,
+            "报告提及战略价值/国家战略但缺失: "
+            + ", ".join(missing)
+            + "。不要把国家外部性直接并入目标价；必须说明现金流、WACC、期权或分红传导。",
+        )]
+    return []
+
+
+def rule_externality_quantification_basis(text: str) -> list[Finding]:
+    """Per-share externality claims require a separate quantification basis."""
+    has_quantified_externality = _present(
+        text,
+        r"外部性.{0,30}RMB\s*[0-9]",
+        r"RMB\s*[0-9][0-9.,]*.{0,30}外部性",
+        r"externalit(?:y|ies).{0,30}(?:per share|RMB|USD|\$)\s*[0-9]",
+    )
+    if not has_quantified_externality:
+        return []
+    has_basis = _present(
+        text,
+        r"避免成本", r"替代成本", r"影子价格", r"影子价值",
+        r"avoided[- ]cost", r"replacement[- ]cost", r"shadow[- ]price",
+    )
+    if has_basis:
+        return []
+    return [Finding(
+        "WARN",
+        "externality-quantification-without-basis",
+        None,
+        "报告把国家/社会外部性写成每股金额，但没有说明避免成本、替代成本或影子价格模型；未建模时应标为未量化且不进入目标价。",
+    )]
+
+
+def rule_externality_in_target_price(text: str) -> list[Finding]:
+    """National/social externalities must not be capitalized into target price."""
+    if not _present(
+        text,
+        r"externalit(?:y|ies)[\s\S]{0,80}(?:added\s+to|capitalized\s+into)\s+(?:the\s+)?target",
+        r"externalit(?:y|ies)[\s\S]{0,80}(?:added\s+to|capitalized\s+into)\s+(?:the\s+)?price\s+target",
+        r"externalit(?:y|ies)[\s\S]{0,80}(?<!not\s)included\s+in\s+(?:the\s+)?target",
+        r"externalit(?:y|ies)[\s\S]{0,80}(?<!not\s)included\s+in\s+(?:the\s+)?price\s+target",
+        r"外部性.{0,40}(?<!不)(?<!不应)(?<!不能)(?<!不直接)进入目标价",
+        r"外部性.{0,40}(?<!不)纳入目标价",
+        r"外部性.{0,40}并入目标价",
+        r"外部性.{0,40}加入目标价",
+        r"外部性.{0,40}加进目标价",
+    ):
+        return []
+    return [Finding(
+        "WARN",
+        "externality-in-target-price",
+        None,
+        "国家/社会外部性被写入目标价。只有可由少数股东捕获并能映射到FCFF、WACC、期权或分红的机制才能进入目标价。",
+    )]
+
+
+
+
 def lint(text, report_path=None):
     lines = text.splitlines()
     findings = []
@@ -721,21 +1002,28 @@ def lint(text, report_path=None):
     findings += rule_banned_callouts(lines)
     findings += rule_chinese_rating_language(text, lines)
     findings += rule_chinese_template_language(text, lines)
+    findings += rule_release_contract(text)
     findings += rule_required_fail(text)
     findings += rule_chart_coverage(text, report_path)
     findings += rule_required_warn(text, lines)
     findings += rule_disclosure_requirements(text, lines)
-    # Damodaran framework discipline (2026-06-29, XPEV gold-standard gate)
-    findings += rule_terminal_growth_constraint(text)
-    findings += rule_multi_lens_present(text)
-    findings += rule_terminal_pct_stated(text)
-    findings += rule_explicit_horizon(text)
-    findings += rule_coc_glide(text)
-    # A4 framework rules (2026-06-30, XPEV methodology fix)
-    findings += rule_rd_capitalization_explained(text)
-    findings += rule_s2c_industry_context(text)
-    findings += rule_terminal_growth_lower_bound(text)
-    findings += rule_wacc_stacking_explained(text)
+    archetype = _valuation_archetype(text)
+    short_mode = _coverage_mode(text) in {"refresh", "critique", "research_skeleton"}
+    if not short_mode:
+        findings += rule_multi_lens_present(text)
+        if archetype not in {"financials", "holding-company", "holding_company", "sotp"}:
+            # Intrinsic-DCF framework discipline.
+            findings += rule_terminal_growth_constraint(text)
+            findings += rule_terminal_pct_stated(text)
+            findings += rule_explicit_horizon(text)
+            findings += rule_coc_glide(text)
+            findings += rule_rd_capitalization_explained(text)
+            findings += rule_s2c_industry_context(text)
+            findings += rule_terminal_growth_lower_bound(text)
+            findings += rule_wacc_stacking_explained(text)
+    findings += rule_strategic_value_capture(text)
+    findings += rule_externality_quantification_basis(text)
+    findings += rule_externality_in_target_price(text)
     return findings
 
 

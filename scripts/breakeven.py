@@ -96,6 +96,7 @@ def _main(argv=None) -> int:
     if args.json:
         print(json.dumps({
             "company": base.company,
+            "valuation_date": base.valuation_date,
             "price": args.price,
             "margins": list(margins),
             "revenues": [rev for rev, _ in rows],

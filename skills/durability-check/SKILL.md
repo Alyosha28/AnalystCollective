@@ -1,21 +1,20 @@
 ---
-name: equity-research-analyst/durability-check
+name: durability-check
 description: >
   Assess the durability of a company's competitive advantage: ROIC-WACC spread,
   Competitive Advantage Period (CAP), RONIC fade, and moat component decomposition.
-  Underwrites the terminal value assumptions. Step 7 of Mode A.
-license: MIT
+  Underwrites the terminal value assumptions after valuation.
 ---
 
 # Durability Check
 
-**Pipeline position:** STEP 7 of Mode A. Runs after valuation engine execution.
+**Pipeline stage:** `durability`. Runs after `valuation`.
 Its output underwrites the terminal value — the most consequential part of any DCF.
 
 ## Input
-- Company analysis from step 3 (moat components, financial history)
-- Valuation results from step 6 (terminal value %, terminal assumptions)
-- Industry analysis from step 2 (leader rotation history — moat durability evidence)
+- Company analysis (moat components, financial history)
+- Valuation results (terminal value %, terminal assumptions)
+- Industry analysis (leader rotation history — moat durability evidence)
 
 ## What you produce
 

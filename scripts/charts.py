@@ -33,6 +33,7 @@ import argparse
 import json
 import os
 from statistics import mean
+from textwrap import wrap
 
 import matplotlib
 matplotlib.use("Agg")                       # headless: no display required
@@ -88,6 +89,16 @@ def _load_palette():
         return dict(_defaults)
 
 PALETTE = _load_palette()
+
+
+def _wrap_axis_label(label, width=8):
+    label = str(label)
+    if len(label) <= width:
+        return label
+    chunks = wrap(label, width=width, break_long_words=True, break_on_hyphens=False)
+    if len(chunks) <= 1:
+        chunks = [label[i:i + width] for i in range(0, len(label), width)]
+    return "\n".join(chunks)
 FIGSIZE = (9.0, 5.2)
 DPI = 144
 
@@ -676,8 +687,8 @@ def waterfall_chart(data, out_dir, name="waterfall"):
                 color=PALETTE["grid"], linewidth=0.8, linestyle="-", zorder=0)
 
     ax.set_xticks(x)
-    wrapped_labels = [l.replace(" ", "\n") if len(l) > 20 else l for l in labels_text]
-    ax.set_xticklabels(wrapped_labels, fontsize=7.5, color=PALETTE["ink"],
+    wrapped_labels = [_wrap_axis_label(l, width=8) for l in labels_text]
+    ax.set_xticklabels(wrapped_labels, fontsize=7.0, color=PALETTE["ink"],
                        rotation=0, ha="center")
 
     if price is not None:
@@ -704,6 +715,17 @@ def waterfall_chart(data, out_dir, name="waterfall"):
     ax.grid(axis="y", color=PALETTE["grid"], linewidth=0.6, alpha=0.7)
     ax.set_axisbelow(True)
     return _save(fig, out_dir, name)
+
+
+def strategic_value_bridge_chart(data, out_dir, name="strategic_value_bridge"):
+    """Shareholder-capturable strategic value bridge.
+
+    Input shape is the output of ``strategic_value.py``. The chart deliberately
+    excludes national externalities from the target-price bridge; those belong in
+    report prose, not in the share-price target.
+    """
+    chart_data = data.get("chart", data)
+    return waterfall_chart(chart_data, out_dir, name=name)
 
 
 def capex_cycle_chart(data, out_dir, name="capex_cycle"):
@@ -1057,6 +1079,7 @@ KINDS = {
     "scenarios": scenarios_chart,
     "price_vs_value": price_vs_value_chart,
     "waterfall": waterfall_chart,
+    "strategic_value_bridge": strategic_value_bridge_chart,
     "capex_cycle": capex_cycle_chart,
     "risk_matrix": risk_matrix_chart,
     "commodity_price_deck": commodity_price_deck_chart,

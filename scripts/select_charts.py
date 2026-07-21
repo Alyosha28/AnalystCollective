@@ -37,6 +37,7 @@ ALL_CHART_KINDS: tuple[str, ...] = (
     "revenue_traj",
     "roic_spread",
     "waterfall",
+    "strategic_value_bridge",
     "capex_cycle",
     "risk_matrix",
     "commodity_price_deck",
@@ -59,6 +60,7 @@ CHART_DATA_MAP: dict[str, tuple[str, ...]] = {
     "scenarios": ("{ticker}_scenarios.json",),
     "price_vs_value": ("{ticker}_mc.json",),
     "waterfall": ("{ticker}_waterfall.json",),
+    "strategic_value_bridge": ("{ticker}_strategic_value.json",),
     "capex_cycle": ("{ticker}_capex.json",),
     "risk_matrix": ("{ticker}_risks.json",),
     "commodity_price_deck": ("{ticker}_cyclical_valuation.json",),
@@ -76,21 +78,24 @@ CHART_DATA_MAP: dict[str, tuple[str, ...]] = {
 BASELINE_RULES: dict[str, dict[str, tuple[str, ...]]] = {
     "young_growth": {
         "required": ("montecarlo", "breakeven", "terminal", "price_vs_value"),
-        "optional": ("football", "tornado", "scenarios", "revenue_traj"),
+        "optional": ("football", "tornado", "scenarios", "revenue_traj",
+                     "strategic_value_bridge"),
         "skip": ("roic_spread", "waterfall", "capex_cycle", "risk_matrix",
                  "commodity_price_deck", "cost_curve_position",
                  "cycle_position_dashboard", "midcycle_multiple_bridge"),
     },
     "high_growth": {
         "required": ("revenue_traj", "tornado", "terminal", "price_vs_value"),
-        "optional": ("montecarlo", "football", "breakeven", "scenarios", "waterfall"),
+        "optional": ("montecarlo", "football", "breakeven", "scenarios",
+                     "waterfall", "strategic_value_bridge"),
         "skip": ("roic_spread", "capex_cycle", "risk_matrix",
                  "commodity_price_deck", "cost_curve_position",
                  "cycle_position_dashboard", "midcycle_multiple_bridge"),
     },
     "mature": {
         "required": ("tornado", "revenue_traj", "roic_spread", "waterfall", "terminal"),
-        "optional": ("montecarlo", "scenarios", "football", "price_vs_value"),
+        "optional": ("montecarlo", "scenarios", "football", "price_vs_value",
+                     "strategic_value_bridge"),
         "skip": ("breakeven", "capex_cycle", "risk_matrix",
                  "commodity_price_deck", "cost_curve_position",
                  "cycle_position_dashboard", "midcycle_multiple_bridge"),
@@ -100,19 +105,22 @@ BASELINE_RULES: dict[str, dict[str, tuple[str, ...]]] = {
                      "commodity_price_deck", "cycle_position_dashboard",
                      "midcycle_multiple_bridge"),
         "optional": ("football", "scenarios", "risk_matrix", "revenue_traj",
-                     "price_vs_value", "cost_curve_position"),
+                     "price_vs_value", "cost_curve_position",
+                     "strategic_value_bridge"),
         "skip": ("roic_spread", "terminal", "waterfall"),
     },
     "financial": {
         "required": ("roic_spread", "scenarios", "tornado", "risk_matrix"),
-        "optional": ("montecarlo", "price_vs_value", "revenue_traj"),
+        "optional": ("montecarlo", "price_vs_value", "revenue_traj",
+                     "strategic_value_bridge"),
         "skip": ("breakeven", "capex_cycle", "football", "terminal", "waterfall",
                  "commodity_price_deck", "cost_curve_position",
                  "cycle_position_dashboard", "midcycle_multiple_bridge"),
     },
     "declining": {
         "required": ("breakeven", "waterfall", "terminal"),
-        "optional": ("risk_matrix", "tornado", "price_vs_value", "scenarios"),
+        "optional": ("risk_matrix", "tornado", "price_vs_value", "scenarios",
+                     "strategic_value_bridge"),
         "skip": (
             "roic_spread",
             "capex_cycle",
@@ -178,6 +186,12 @@ NARRATIVE_OVERRIDES: tuple[tuple[tuple[str, ...], str, str, str], ...] = (
     (("macro", "cyclical", "commodity", "business cycle"), "capex_cycle", "skip", "optional"),
     # Terminal value / perpetuity dominant — terminal-dependency chart becomes essential
     (("terminal value", "perpetuity"), "terminal", "optional", "required"),
+    # Strategic externality claims need a bridge separating shareholder capture
+    # from national/social value that does not belong in the price target.
+    (("strategic", "national security", "critical mineral", "critical minerals",
+      "supply chain security", "energy security", "maritime security",
+      "infrastructure", "policy support", "国家战略", "供应链安全",
+      "关键矿产", "能源安全", "航运安全"), "strategic_value_bridge", "optional", "required"),
 )
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://analystcollective.local/schemas/audit-state.schema.json",
+  "title": "Equity research final audit state",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "underwriting_status",
+    "circulation_status",
+    "disclosure_mode",
+    "disclosure_verified_by_user",
+    "type_a",
+    "type_b",
+    "blockers"
+  ],
+  "properties": {
+    "schema_version": {"const": "equity-audit-state.v1"},
+    "underwriting_status": {"enum": ["preliminary", "target_ready", "ownership_ready"]},
+    "circulation_status": {"enum": ["internal", "external"]},
+    "disclosure_mode": {"enum": ["internal_research", "publication_style_unverified", "verified_external_circulation"]},
+    "disclosure_verified_by_user": {"type": "boolean"},
+    "type_a": {
+      "type": "object",
+      "required": ["assumptions", "research_package", "valuation", "lint", "charts", "pdf", "artifacts"],
+      "properties": {
+        "assumptions": {"$ref": "#/$defs/gate"},
+        "research_package": {"$ref": "#/$defs/gate"},
+        "valuation": {"$ref": "#/$defs/gate"},
+        "lint": {"$ref": "#/$defs/gate"},
+        "charts": {"$ref": "#/$defs/gate"},
+        "pdf": {"$ref": "#/$defs/gate"},
+        "artifacts": {"$ref": "#/$defs/gate"}
+      },
+      "additionalProperties": false
+    },
+    "type_b": {
+      "type": "object",
+      "required": ["review_status", "reviewer_family", "dimensions", "critical_count", "high_count"],
+      "properties": {
+        "review_status": {"enum": ["PASS", "UNVERIFIED"]},
+        "reviewer_family": {"type": "string"},
+        "dimensions": {"const": 8},
+        "critical_count": {"type": "integer", "minimum": 0},
+        "high_count": {"type": "integer", "minimum": 0}
+      },
+      "additionalProperties": true
+    },
+    "blockers": {"type": "array", "items": {"type": "string"}},
+    "feedback_routing": {"type": "array"}
+  },
+  "$defs": {
+    "gate": {
+      "oneOf": [
+        {"enum": ["PASS", "READY"]},
+        {
+          "type": "object",
+          "required": ["status"],
+          "properties": {
+            "status": {"enum": ["PASS", "READY", "PRELIMINARY", "FAIL", "BLOCKED"]},
+            "valid": {"type": "boolean"},
+            "evidence_path": {"type": "string"},
+            "sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"}
+          },
+          "additionalProperties": true
+        }
+      ]
+    }
+  },
+  "additionalProperties": false
+}

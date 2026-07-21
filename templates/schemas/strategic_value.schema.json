@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Strategic Value Bridge Input",
+  "type": "object",
+  "required": [
+    "company",
+    "ticker",
+    "base_value_per_share",
+    "capturable_components",
+    "obligation_components",
+    "externality_components"
+  ],
+  "properties": {
+    "company": {"type": "string"},
+    "ticker": {"type": "string"},
+    "currency": {"type": "string", "default": "RMB"},
+    "as_of": {"type": "string"},
+    "base_value_per_share": {"type": "number"},
+    "commercial_value_per_share": {"type": "number"},
+    "current_price": {"type": "number"},
+    "shares_outstanding_m": {"type": "number"},
+    "base_chart_label": {"type": "string"},
+    "target_chart_label": {"type": "string"},
+    "capturable_components": {
+      "type": "array",
+      "description": "Positive strategic value that can plausibly accrue to listed shareholders.",
+      "items": {"$ref": "#/$defs/component"}
+    },
+    "obligation_components": {
+      "type": "array",
+      "description": "Strategic obligations or policy constraints that reduce shareholder value.",
+      "items": {"$ref": "#/$defs/component"}
+    },
+    "externality_components": {
+      "type": "array",
+      "description": "National or social value disclosed outside the share-price target.",
+      "items": {"$ref": "#/$defs/externality_component"}
+    }
+  },
+  "$defs": {
+    "component": {
+      "type": "object",
+      "required": ["name", "transmission", "confidence", "rationale"],
+      "oneOf": [
+        {"required": ["value_per_share"]},
+        {"required": ["equity_value_m"]}
+      ],
+      "properties": {
+        "name": {"type": "string"},
+        "chart_label": {"type": "string"},
+        "value_per_share": {"type": "number"},
+        "equity_value_m": {"type": "number"},
+        "transmission": {
+          "type": "string",
+          "description": "How this item affects FCFF, WACC, option value, terminal value, or shareholder distributions."
+        },
+        "confidence": {
+          "type": "string",
+          "enum": ["T0", "T1", "T2", "T3"]
+        },
+        "rationale": {"type": "string"},
+        "source": {"type": "string"}
+      }
+    },
+    "externality_component": {
+      "type": "object",
+      "required": ["name", "transmission", "confidence", "rationale"],
+      "anyOf": [
+        {"required": ["value_per_share"]},
+        {"required": ["equity_value_m"]},
+        {"required": ["externality_model"]}
+      ],
+      "properties": {
+        "name": {"type": "string"},
+        "chart_label": {"type": "string"},
+        "value_per_share": {
+          "type": "number",
+          "description": "May be zero for unquantified externalities. Non-zero per-share values require quantification_basis or externality_model."
+        },
+        "equity_value_m": {"type": "number"},
+        "externality_model": {"$ref": "#/$defs/externality_model"},
+        "quantification_basis": {
+          "type": "string",
+          "enum": [
+            "unquantified",
+            "avoided_loss",
+            "replacement_cost",
+            "tail_insurance",
+            "shadow_price",
+            "composite"
+          ]
+        },
+        "transmission": {
+          "type": "string",
+          "description": "Externality channel, not shareholder transmission."
+        },
+        "confidence": {
+          "type": "string",
+          "enum": ["T0", "T1", "T2", "T3"]
+        },
+        "rationale": {"type": "string"},
+        "source": {"type": "string"}
+      }
+    },
+    "externality_model": {
+      "type": "object",
+      "required": ["method"],
+      "properties": {
+        "method": {
+          "type": "string",
+          "enum": [
+            "unquantified",
+            "avoided_loss",
+            "replacement_cost",
+            "tail_insurance",
+            "shadow_price",
+            "composite"
+          ]
+        },
+        "crisis_probability_reduction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Probability reduction used for avoided-loss value."
+        },
+        "loss_if_crisis_m": {
+          "type": "number",
+          "description": "Economic loss in millions if the crisis occurs."
+        },
+        "duration_years": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1
+        },
+        "replacement_cost_m": {
+          "type": "number",
+          "description": "Cost in millions to replicate the strategic function elsewhere."
+        },
+        "tail_event_probability": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "protected_value_m": {
+          "type": "number",
+          "description": "Value in millions protected in the tail scenario."
+        },
+        "resilience_probability_lift": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "shadow_value_m": {
+          "type": "number",
+          "description": "Standalone shadow-price value in millions."
+        },
+        "company_contribution_share": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 1
+        },
+        "discount_factor": {
+          "type": "number",
+          "minimum": 0,
+          "default": 1
+        },
+        "public_cost_m": {"type": "number", "default": 0},
+        "hidden_cost_m": {"type": "number", "default": 0},
+        "source": {"type": "string"}
+      }
+    }
+  }
+}

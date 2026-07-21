@@ -1,10 +1,9 @@
 ---
-name: equity-research-analyst/critique-report
+name: critique-report
 description: >
   Mode B: Audit a third-party equity research report. Extract thesis + inputs,
   score seven dimensions, re-run through the engine, write severity-tagged findings,
   and deliver an audit memo in investor-facing prose.
-license: MIT
 ---
 
 # Critique Report (Mode B)

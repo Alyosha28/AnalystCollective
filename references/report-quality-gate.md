@@ -10,7 +10,7 @@ triangulation, and narrative falsifiability.
 - **Type-A items** (labeled `[A]`) are machine-checkable by `report_lint.py`.
   The linter must exit with zero FAIL before the report proceeds to PDF.
 - **Type-B items** (labeled `[B]`) require judgment. They are scored by the
-  adversarial review agent (self-audit's 7-dimension critique or the per-step
+  adversarial review agent (self-audit's 8-dimension critique or the per-stage
   reviewer). Each receives PASS / REVISE / BLOCK.
 - **Checklist items** (labeled `[✓]`) are structural presence checks. The
   `self-audit` sub-skill verifies these by reading the report.
@@ -62,7 +62,7 @@ triangulation, and narrative falsifiability.
 | A19 | Breakeven grid | [✓] | Terminal-revenue x margin grid with conclusion ("no combination justifies price") |
 | A20 | Morningstar/consensus comparison | [✓] | Third-party fair value stated + deviation sources decomposed dimension-by-dimension |
 | A21 | Scenario analysis (probability-weighted) | [✓] | >=3 scenarios with explicit probabilities and probability-weighted value |
-| A22 | Rating + rating rationale | [A] | Rating stated + rationale with price-implied assumptions decomposed into observable conditions |
+| A22 | Release posture + rationale | [A] | Formal-ready work states rating/target and observable rationale; preliminary work explicitly states no formal call and lists blockers |
 
 ### A23–A26 Completeness & Disclosure
 
@@ -70,8 +70,8 @@ triangulation, and narrative falsifiability.
 |---|------|------|-----------|
 | A23 | Limitations / self-falsification | [✓] | Explicit "what would prove this wrong" section with most sensitive assumptions |
 | A24 | Key risks + disclaimer | [A] | Risk list + not-investment-advice disclaimer present |
-| A25 | Numbers ledger (Appendix A) | [A] | Table: every material number has source + date |
-| A26 | Disclosures & Certifications (Appendix B) | [A] | B.1-B.8 all present: Reg AC, rating distribution, rating meanings, FINRA 2241 (>=3 items), methodology (>=2 methods), risk factors (>=3), information cutoff date, CSRC/SAC supplement (China names) |
+| A25 | Numbers ledger (Appendix A) | [A] | Table: every material number has stable source ID, tier, unit, period/as-of, and transformation |
+| A26 | Disclosure truthfulness | [A] | Mode declared and consistent with circulation; internal/unverified work makes no factual certifications; verified external work has user-confirmed context and a complete, placeholder-free Appendix B |
 | A27 | Report language lock | [A] | Output language matches `report_lang`; Chinese reports contain no English broker-template labels (`THESIS`, `INTRINSIC`, `DOWNSIDE`, `MoS BUY-BAND`, `Figure N:`, standalone `HOLD`/`REDUCE`) outside tickers, legal names, formulas, source titles, or quotes |
 
 ---

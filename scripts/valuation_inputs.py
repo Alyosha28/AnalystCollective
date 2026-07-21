@@ -13,6 +13,7 @@ drivers are revenue growth, target operating margin, reinvestment efficiency
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, replace, asdict, field
 from typing import Optional
 
@@ -28,6 +29,37 @@ class Segment:
     tam_path: Optional[tuple] = None          # total market size, years 1..N ($M)
     share_path: Optional[tuple] = None        # market share, years 1..N (decimal)
     revenue_path: Optional[tuple] = None      # explicit revenue, years 1..N ($M)
+
+    def __post_init__(self):
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise ValueError("segment name must be a non-empty string.")
+        _require_finite_number(self.base_revenue, f"{self.name}.base_revenue")
+        if self.base_revenue < 0:
+            raise ValueError(f"{self.name}.base_revenue must be >= 0.")
+        if self.revenue_path is not None and (
+            self.tam_path is not None or self.share_path is not None
+        ):
+            raise ValueError(
+                f"Segment '{self.name}' must use either revenue_path or "
+                "(tam_path & share_path), not both."
+            )
+        if (self.tam_path is None) != (self.share_path is None):
+            raise ValueError(
+                f"Segment '{self.name}' needs both tam_path and share_path."
+            )
+        for label, values in (
+            ("revenue_path", self.revenue_path),
+            ("tam_path", self.tam_path),
+            ("share_path", self.share_path),
+        ):
+            if values is None:
+                continue
+            for index, value in enumerate(values):
+                _require_finite_number(value, f"{self.name}.{label}[{index}]")
+                if value < 0:
+                    raise ValueError(f"{self.name}.{label}[{index}] must be >= 0.")
+        if self.share_path is not None and any(value > 1 for value in self.share_path):
+            raise ValueError(f"{self.name}.share_path values must be <= 1.")
 
     def revenues(self, n_years: int) -> tuple:
         """Return revenue for years 1..n_years ($M)."""
@@ -93,6 +125,41 @@ class ValuationInputs:
     def __post_init__(self):
         """Validate economic invariants up front so a bad assumption fails loudly
         with a clear message instead of silently producing a wrong value."""
+        if not isinstance(self.company, str) or not self.company.strip():
+            raise ValueError("company must be a non-empty string.")
+        numeric_fields = (
+            "base_revenue", "base_operating_margin", "target_operating_margin",
+            "sales_to_capital", "tax_rate", "cost_of_capital_initial",
+            "cost_of_capital_terminal", "terminal_growth", "terminal_roc",
+            "cash", "debt", "shares_outstanding", "minority_interests",
+            "nonoperating_assets", "failure_probability",
+            "failure_value_per_share",
+        )
+        for name in numeric_fields:
+            _require_finite_number(getattr(self, name), name)
+        if self.effective_tax_rate is not None:
+            _require_finite_number(self.effective_tax_rate, "effective_tax_rate")
+        for name in (
+            "margin_convergence_year", "coc_glide_start_year",
+            "coc_glide_end_year", "tax_convergence_year",
+        ):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise TypeError(f"{name} must be an integer.")
+        if not isinstance(self.revenue_growth, tuple):
+            raise TypeError("revenue_growth must be an array/tuple.")
+        if len(self.revenue_growth) < 2:
+            raise ValueError("revenue_growth must contain at least two forecast years.")
+        for index, growth in enumerate(self.revenue_growth):
+            _require_finite_number(growth, f"revenue_growth[{index}]")
+            if growth <= -1:
+                raise ValueError(f"revenue_growth[{index}] must be greater than -1.")
+        if self.base_revenue <= 0:
+            raise ValueError("base_revenue must be positive.")
+        if self.sales_to_capital <= 0:
+            raise ValueError("sales_to_capital must be positive.")
+        if self.cost_of_capital_initial <= 0 or self.cost_of_capital_terminal <= 0:
+            raise ValueError("cost of capital inputs must be positive.")
         if self.shares_outstanding <= 0:
             raise ValueError("shares_outstanding must be positive.")
         if self.terminal_growth < 0:
@@ -117,6 +184,13 @@ class ValuationInputs:
                 f"the CoC path degenerates to a step function instead of a glide.")
         if not (0.0 <= self.tax_rate < 1.0):
             raise ValueError("tax_rate must be in [0, 1).")
+        if self.effective_tax_rate is not None and not (0.0 <= self.effective_tax_rate < 1.0):
+            raise ValueError("effective_tax_rate must be in [0, 1).")
+        if not (0.0 <= self.failure_probability <= 1.0):
+            raise ValueError("failure_probability must be in [0, 1].")
+        # Force segment length and numeric checks now, not deep inside valuation.
+        if self.segments:
+            self.revenue_path()
 
     # ---- helpers --------------------------------------------------------
     @property
@@ -150,6 +224,13 @@ def _require_len(seq, n: int, label: str) -> None:
         raise ValueError(f"{label} must have length {n}, got {len(seq)}.")
 
 
+def _require_finite_number(value, label: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"{label} must be a number.")
+    if not math.isfinite(float(value)):
+        raise ValueError(f"{label} must be finite.")
+
+
 def _tuplify(d: dict) -> dict:
     """Convert JSON lists into tuples for the frozen dataclasses.
     Keys starting with '_' are treated as comments and dropped."""
@@ -178,6 +259,14 @@ def build_declining_growth(base_revenue: float, target_terminal_revenue: float,
 
     Used to (a) generate the example growth path and (b) re-shape the path in
     Monte Carlo trials when year-10 revenue is sampled."""
+    if n < 2:
+        raise ValueError("forecast horizon n must be at least 2.")
+    _require_finite_number(base_revenue, "base_revenue")
+    _require_finite_number(target_terminal_revenue, "target_terminal_revenue")
+    _require_finite_number(terminal_growth, "terminal_growth")
+    if base_revenue <= 0 or target_terminal_revenue <= 0:
+        raise ValueError("base and terminal revenue must be positive.")
+
     def path(g1: float) -> list:
         return [g1 + (terminal_growth - g1) * ((t - 1) / (n - 1)) for t in range(1, n + 1)]
 

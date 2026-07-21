@@ -72,6 +72,14 @@ Rules:
 - Never present T4 data as current fact.
 - If Damodaran or market data is stale, disclose age and fallback class.
 - Put the source tier in the ledger even when inline prose omits it for style.
+- Keep `source_type`, `reliability_tier`, `evidence_label`,
+  `freshness_status`, and `confidence` as separate fields. Do not overload one
+  enum to mean all five.
+- Reported fact, management guidance, provider consensus, derived calculation,
+  model assumption, and derived proxy are different evidence labels. A proxy
+  must never be relabelled as consensus.
+- Use stable source IDs and validate the sidecar contract in
+  `references/research-package-contract.md`.
 
 ## 3. Cyclical Valuation Discipline
 
@@ -120,13 +128,26 @@ For Chinese reports:
 Fresh reports must pass:
 
 ```bash
+python scripts/validate_assumptions.py output/TICKER_assumptions.json
+python scripts/validate_research_package.py output/TICKER_research_package.json --assumptions output/TICKER_assumptions.json
 python scripts/report_lint.py output/TICKER_research_report.md --strict
-python src/common/build_report.py TICKER
+python skills/generate-pdf/scripts/render_pdf.py TICKER_report.md --out TICKER_report.pdf --chart-index figs/chart-index.json
 ```
+
+The report must declare `underwriting_status` and `disclosure_mode`. A
+`preliminary` report explicitly carries no formal rating or target. Only
+`verified_external_circulation`, backed by user-confirmed disclosure context,
+may include factual analyst certifications, firm conflict statements, or rating
+distribution. Internal and publication-style-unverified work must not invent
+those facts.
+
+No retry limit can waive a failed Type-A gate, an unresolved CRITICAL, or a
+formal-target readiness blocker. The only valid outcomes are `BLOCKED` or a
+clearly labelled `DRAFT_ONLY`/`preliminary` artifact without a formal call.
 
 After PDF generation, inspect preview PNGs or rendered PDF pages. Confirm:
 
-- first-page rating box language matches `report_lang`;
+- first-page posture box language matches `report_lang` and readiness status;
 - all charts are embedded and legible;
 - no CJK tofu or missing glyph boxes;
 - no logo/header overlap;

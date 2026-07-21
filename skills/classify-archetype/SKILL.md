@@ -1,16 +1,15 @@
 ---
-name: equity-research-analyst/classify-archetype
+name: classify-archetype
 description: >
   Classify a company into its business-model archetype AND corporate life-cycle phase.
   Produces the combined classification that determines engine, playbook, narrative
-  emphasis, and driver sensitivity for every downstream step. First step of Mode A.
-license: MIT
+  emphasis, and driver sensitivity for every downstream stage.
 ---
 
 # Classify Archetype & Life-Cycle Phase
 
-**Pipeline position:** STEP 1 of Mode A. Runs first — its output determines the
-engine, playbook, driver set, and narrative emphasis for every downstream step.
+**Pipeline stage:** `classify`. Runs before analysis and assumptions; its output
+determines the engine, playbook, driver set, and narrative emphasis downstream.
 
 ## Input
 - Company name / ticker
@@ -44,12 +43,12 @@ valuation engine and the structural approach to the drivers.
 
 | Archetype | Defining trait | Engine | Playbook |
 |-----------|---------------|--------|----------|
-| **Default** (growth/mature operating co) | Earns operating margin on goods/services | `dcf_valuation.py` | methodology-damodaran.md |
-| **Financials** | Balance sheet IS the product; earns spread/underwriting | `financial_valuation.py` | playbook-financials.md |
-| **Cyclical** | Commodity/cyclical price-taker; margins cycle with macro | `dcf_valuation.py` (normalized) | playbook-cyclical.md |
-| **Young** | Currently lossmaking / pre-scale; high failure risk | `dcf_valuation.py` + failure branch | playbook-young.md |
-| **Mature/Declining** | Flat-to-declining, returning cash, low reinvestment | `dcf_valuation.py` (low/neg growth) | playbook-mature.md |
-| **Holding-co** | Operating co + large investment portfolio | `sotp.py` | holding-company-sotp.md |
+| **Default** (growth/mature operating co) | Earns operating margin on goods/services | `../../scripts/dcf_valuation.py` | `../../references/methodology-damodaran.md` |
+| **Financials** | Balance sheet IS the product; earns spread/underwriting | `../../scripts/financial_valuation.py` | `../../references/playbook-financials.md` |
+| **Cyclical** | Commodity/cyclical price-taker; margins cycle with macro | `../../scripts/dcf_valuation.py` (normalized) | `../../references/playbook-cyclical.md` |
+| **Young** | Currently lossmaking / pre-scale; high failure risk | `../../scripts/dcf_valuation.py` + failure branch | `../../references/playbook-young.md` |
+| **Mature/Declining** | Flat-to-declining, returning cash, low reinvestment | `../../scripts/dcf_valuation.py` (low/neg growth) | `../../references/playbook-mature.md` |
+| **Holding-co** | Operating co + large investment portfolio | `../../scripts/sotp.py` | `../../references/holding-company-sotp.md` |
 
 ### Archetype classification algorithm
 
@@ -81,7 +80,7 @@ Ask in order — the first "yes" is the answer:
 The life-cycle phase answers "how old is this business?" — it determines the
 narrative emphasis, the shape of the driver paths, and the sensitivity structure.
 Based on Damodaran's *The Corporate Life Cycle* (2024). Full detail in
-`references/methodology-lifecycle.md`.
+`../../references/methodology-lifecycle.md`.
 
 | Phase | Revenue profile | Growth rate | Margin profile | Narrative emphasis | Valuation priority |
 |-------|----------------|-------------|----------------|-------------------|-------------------|

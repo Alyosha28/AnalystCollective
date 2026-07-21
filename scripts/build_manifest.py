@@ -1,8 +1,8 @@
 """Auto-discover engine JSON outputs and assemble output-manifest.json.
 
 Scans a directory for known valuation-engine JSON files (DCF, Monte Carlo,
-breakeven, football field, comps, durability, plus 5 unsourced chart types:
-scenarios, history, waterfall, capex, risks). Extracts metadata from the first
+breakeven, football field, comps, durability, strategic value, plus 5 composed
+chart types: scenarios, history, waterfall, capex, risks). Extracts metadata from the first
 viable file, then writes a complete manifest consumed by downstream consumers:
 
   - /generate-charts   (reads chart_requests to render figures)
@@ -10,11 +10,10 @@ viable file, then writes a complete manifest consumed by downstream consumers:
   - /self-audit        (reads manifest to verify completeness)
   - /generate-pdf      (reads chart_requests for vector embeds)
 
-Ten chart types mirror the 10-chart catalog in /generate-charts. Five are
-sourced directly from engine scripts; five are unsourced and must be produced by
-upstream analysis sub-skills before chart inputs exist. Unsourced charts are
-prioritised "optional" with a `produced_by` annotation naming the responsible
-sub-skill.
+Only discovered inputs enter the executable chart plan and its coverage gate.
+Missing inputs are recorded separately, so an analysis stage that has not yet
+produced (for example) a football-field input cannot manufacture an
+unrenderable "required" chart.
 
 Additionally, this script validates the generate-pdf sub-skill's own file
 manifest (SKILL.md Phase 7) to ensure all CSS templates, font assets, and
@@ -107,8 +106,8 @@ OUTPUT_SLOTS = (
         filename_patterns=("comp", "comps", "peer"),
         json_fields=("multiples", "implied"),
         sourced=True,
-        chart_kind="tornado",
-        chart_title="Sensitivity Tornado -- {ticker}",
+        chart_kind="comps",
+        chart_title="Comparable-Company Implied Values -- {ticker}",
     ),
     OutputSlot(
         key="durability",
@@ -118,6 +117,19 @@ OUTPUT_SLOTS = (
         sourced=True,
         chart_kind="roic_spread",
         chart_title="ROIC-WACC Spread -- Durability Assessment -- {ticker}",
+    ),
+    OutputSlot(
+        key="strategic_value",
+        label="Shareholder-capturable strategic-value bridge",
+        filename_patterns=("strategic_value", "strategic-value"),
+        json_fields=(
+            "capturable_components",
+            "externality_components",
+            "net_shareholder_strategic_value_per_share",
+        ),
+        sourced=True,
+        chart_kind="strategic_value_bridge",
+        chart_title="Strategic-Value Capture Bridge -- {ticker}",
     ),
     # ---- Unsourced: analysis sub-skills must produce these (optional charts) ----
     OutputSlot(
@@ -171,6 +183,19 @@ OUTPUT_SLOTS = (
         produced_by="/durability-check",
     ),
 )
+
+
+# A coverage profile declares which inputs must exist before this manifest can
+# represent a complete publication-stage chart package. Additional discovered
+# engine charts remain required to embed, but applicability-sensitive charts
+# such as comps, football, durability, and strategic value are not invented
+# when their upstream stage has not produced an input.
+CHART_COVERAGE_PROFILES = {
+    "full_initiation": ("dcf_result", "monte_carlo", "breakeven"),
+    "focused_valuation": ("dcf_result", "monte_carlo", "breakeven"),
+    "refresh": ("dcf_result",),
+    "draft": (),
+}
 
 
 # ---------------------------------------------------------------------------
@@ -246,6 +271,28 @@ def _extract_metadata(json_data):
     return meta
 
 
+def _normalise_identity_value(field: str, value: str) -> str:
+    """Normalise identity values for cross-artifact consistency checks."""
+    text = str(value).strip()
+    if field == "ticker":
+        return text.upper()
+    if field == "valuation_date":
+        return text[:10]
+    return "".join(ch for ch in text.casefold() if ch.isalnum())
+
+
+def _inspect_input_identity(path_value: str) -> tuple[dict, Optional[str]]:
+    """Return (identity, error) for one engine JSON input."""
+    path = Path(path_value)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return {}, str(exc)
+    if not isinstance(data, dict):
+        return {}, "JSON root is not an object"
+    return _extract_metadata(data), None
+
+
 # ---------------------------------------------------------------------------
 # Engine output discovery (2-pass: filename then content)
 # ---------------------------------------------------------------------------
@@ -284,10 +331,19 @@ def discover_engine_outputs(scan_dir: str):
     if not scan.is_dir():
         raise FileNotFoundError(f"Directory not found: {scan_dir}")
 
-    json_files = sorted(
+    candidates = sorted(
         p for p in scan.iterdir()
         if p.is_file() and p.suffix.lower() == ".json"
     )
+    parsed = {}
+    for path in candidates:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        if isinstance(data, dict):
+            parsed[path] = data
+    json_files = list(parsed)
 
     assignments = {}
     best_meta = {}
@@ -298,7 +354,7 @@ def discover_engine_outputs(scan_dir: str):
         for jp in json_files:
             if str(jp) in seen_paths:
                 continue
-            if _match_filename(jp.stem.lower(), slot):
+            if _match_filename(jp.stem.lower(), slot) and _match_content(parsed[jp], slot):
                 assignments[slot.key] = str(jp)
                 seen_paths.add(str(jp))
                 break
@@ -307,11 +363,7 @@ def discover_engine_outputs(scan_dir: str):
     for jp in json_files:
         if str(jp) in seen_paths:
             continue
-        try:
-            with open(jp, "r", encoding="utf-8") as fh:
-                data = json.load(fh)
-        except (json.JSONDecodeError, OSError):
-            continue
+        data = parsed[jp]
         for slot in OUTPUT_SLOTS:
             if slot.key in assignments:
                 continue
@@ -328,11 +380,7 @@ def discover_engine_outputs(scan_dir: str):
     for slot in OUTPUT_SLOTS:
         if slot.key in assignments:
             jp_path = assignments[slot.key]
-            try:
-                with open(jp_path, "r", encoding="utf-8") as fh:
-                    data = json.load(fh)
-            except (json.JSONDecodeError, OSError):
-                continue
+            data = parsed[Path(jp_path)]
             meta = _extract_metadata(data)
             for k, v in meta.items():
                 if v and (not best_meta.get(k)):
@@ -341,11 +389,7 @@ def discover_engine_outputs(scan_dir: str):
     # Enrich: always try to read ticker/symbol from any JSON, even content-matched
     if not best_meta.get("ticker"):
         for jp in json_files:
-            try:
-                with open(jp, "r", encoding="utf-8") as fh:
-                    data = json.load(fh)
-            except (json.JSONDecodeError, OSError):
-                continue
+            data = parsed[jp]
             ticker_val = _get_nested(data, *TICKER_PATHS)
             if ticker_val:
                 best_meta["ticker"] = str(ticker_val).strip()
@@ -369,8 +413,10 @@ def assemble_manifest(
     ticker: Optional[str] = None,
     company: Optional[str] = None,
     valuation_date: Optional[str] = None,
-    theme: str = "default",
-    lang: str = "en-US",
+    theme: Optional[str] = None,
+    lang: Optional[str] = None,
+    coverage_profile: str = "full_initiation",
+    required_slots: Optional[tuple[str, ...]] = None,
 ) -> dict:
     """Build the full output-manifest.json dict.
 
@@ -379,55 +425,151 @@ def assemble_manifest(
       2. Auto-detected from JSON content
       3. Fallback default
 
-    The manifest declares every chart slot regardless of whether its input
-    JSON was found.  Downstream consumers use the ``priority`` field to skip
-    optional charts whose input is not yet available.
+    ``chart_requests`` and ``charts`` contain only executable requests whose
+    input JSON was found. Missing inputs are reported in ``missing_inputs`` and
+    never become required coverage.
     """
-    resolved_ticker = ticker or meta.get("ticker", "UNKNOWN")
-    resolved_company = company or meta.get("company", resolved_ticker)
-    resolved_date = valuation_date or meta.get(
-        "valuation_date", dt_date.today().isoformat()
-    )
+    resolved_ticker = ticker or meta.get("ticker")
+    resolved_company = company or meta.get("company")
+    resolved_date = valuation_date or meta.get("valuation_date")
+    missing_identity = [
+        label for label, value in (
+            ("ticker", resolved_ticker),
+            ("company", resolved_company),
+            ("valuation_date", resolved_date),
+        ) if not value
+    ]
+    if missing_identity:
+        raise ValueError(
+            "manifest identity is incomplete; provide " + ", ".join(missing_identity)
+        )
     resolved_theme = theme or meta.get("theme", "default")
     resolved_lang = lang or meta.get("lang", "en-US")
+
+    known_slots = {slot.key for slot in OUTPUT_SLOTS}
+    if required_slots is None:
+        if coverage_profile not in CHART_COVERAGE_PROFILES:
+            raise ValueError(f"unknown chart coverage profile: {coverage_profile}")
+        resolved_required_slots = list(
+            CHART_COVERAGE_PROFILES[coverage_profile]
+        )
+        resolved_profile = coverage_profile
+    else:
+        resolved_required_slots = list(dict.fromkeys(required_slots))
+        resolved_profile = "custom"
+    unknown_required = sorted(set(resolved_required_slots) - known_slots)
+    if unknown_required:
+        raise ValueError(
+            "unknown required chart slots: " + ", ".join(unknown_required)
+        )
 
     engine_paths = {}
     for slot in OUTPUT_SLOTS:
         if slot.key not in engine_outputs:
             continue
-        engine_paths[slot.key] = Path(engine_outputs[slot.key]).name
+        engine_paths[slot.key] = Path(engine_outputs[slot.key]).as_posix()
+
+    resolved_identity = {
+        "ticker": resolved_ticker,
+        "company": resolved_company,
+        "valuation_date": resolved_date,
+    }
+    input_identities = {}
+    invalid_inputs = {}
+    for slot_key in list(engine_paths):
+        identity, error = _inspect_input_identity(engine_outputs[slot_key])
+        if error:
+            invalid_inputs[slot_key] = error
+            del engine_paths[slot_key]
+            continue
+        input_identities[slot_key] = identity
+        for field, actual in identity.items():
+            expected = resolved_identity.get(field)
+            if expected and _normalise_identity_value(
+                field, actual
+            ) != _normalise_identity_value(field, expected):
+                raise ValueError(
+                    f"input identity conflict for {slot_key}.{field}: "
+                    f"{actual!r} != {expected!r}"
+                )
+
+    formal_identity_profile = resolved_profile != "draft"
+    identity_missing_by_slot = {}
+    if formal_identity_profile:
+        for slot_key in resolved_required_slots:
+            if slot_key not in engine_paths:
+                continue
+            identity = input_identities.get(slot_key, {})
+            # Current valuation engines all emit company and valuation date.
+            # Ticker is compared whenever present, but is not yet a universal
+            # engine field (the manifest/research package still requires it).
+            missing_fields = [
+                field for field in ("company", "valuation_date")
+                if not identity.get(field)
+            ]
+            if missing_fields:
+                identity_missing_by_slot[slot_key] = missing_fields
 
     chart_requests = []
-    missing_optionals = []
+    missing_inputs = []
     for slot in OUTPUT_SLOTS:
         if slot.chart_kind is None:
+            continue
+        # Coverage applicability, not the historical sourced/unsourced label,
+        # determines whether a discovered chart is mandatory. A custom profile
+        # can therefore require a composed slot such as scenarios, while a
+        # non-applicable sourced slot such as comps remains optional.
+        intended_priority = (
+            "required" if slot.key in resolved_required_slots else "optional"
+        )
+        if slot.key not in engine_paths:
+            missing_inputs.append(
+                {
+                    "input_slot": slot.key,
+                    "kind": slot.chart_kind,
+                    "label": slot.label,
+                    "intended_priority": intended_priority,
+                    "produced_by": slot.produced_by,
+                }
+            )
             continue
         entry = {
             "kind": slot.chart_kind,
             "title": _format_title(
                 slot.chart_title or "", resolved_ticker, resolved_company
             ),
+            "priority": intended_priority,
+            "input_slot": slot.key,
+            "in": engine_paths[slot.key],
         }
-        if slot.sourced:
-            entry["priority"] = "required"
-        else:
-            entry["priority"] = "optional"
+        if not slot.sourced:
             if slot.produced_by:
                 entry["produced_by"] = slot.produced_by
-                entry["note"] = (
-                    f"Input JSON not produced by any valuation engine script. "
-                    f"Run {slot.produced_by} to generate the source data for "
-                    f"this chart."
-                )
-            if slot.key not in engine_outputs:
-                missing_optionals.append(
-                    {
-                        "kind": slot.chart_kind,
-                        "label": slot.label,
-                        "produced_by": slot.produced_by,
-                    }
-                )
         chart_requests.append(entry)
+
+    missing_required_slots = [
+        slot for slot in resolved_required_slots if slot not in engine_paths
+    ]
+    coverage_complete = (
+        not missing_required_slots
+        and not identity_missing_by_slot
+    )
+    publication_eligible = (
+        resolved_profile != "draft" and coverage_complete
+    )
+    if resolved_profile == "draft":
+        coverage_status = "DRAFT_ONLY"
+    elif identity_missing_by_slot and not missing_required_slots:
+        coverage_status = "IDENTITY_INCOMPLETE"
+    elif coverage_complete:
+        coverage_status = "COMPLETE"
+    else:
+        coverage_status = "MISSING_REQUIRED_INPUTS"
+
+    # Compatibility view consumed by skills/generate-charts/scripts/charts.py.
+    # Keep chart_requests as the declaration of expected coverage and charts as
+    # the executable rendering plan; both carry the same priority and input.
+    charts = [dict(request) for request in chart_requests]
 
     manifest = {
         "$schema": "equity-research output-manifest v2",
@@ -437,13 +579,38 @@ def assemble_manifest(
         "valuation_date": resolved_date,
         "theme": resolved_theme,
         "lang": resolved_lang,
-        "output_dir": f"figs/{resolved_ticker}",
+        # The publishing contract uses a flat figs/ directory with ticker-prefixed
+        # filenames (for example figs/NVDA_dcf_waterfall.svg).
+        "output_dir": "figs",
         "engine_outputs": engine_paths,
+        "input_identities": input_identities,
         "chart_requests": chart_requests,
+        "charts": charts,
+        "coverage": {
+            "profile": resolved_profile,
+            "required_slots": resolved_required_slots,
+            "missing_required_slots": missing_required_slots,
+            "identity_missing_by_slot": identity_missing_by_slot,
+            "complete": coverage_complete,
+            "publication_eligible": publication_eligible,
+            "status": coverage_status,
+        },
     }
 
-    if missing_optionals:
-        manifest["missing_optional_inputs"] = missing_optionals
+    if missing_inputs:
+        manifest["missing_inputs"] = missing_inputs
+        # Compatibility views for callers that previously inspected only the
+        # optional bucket. Core inputs are now equally explicit.
+        manifest["missing_core_inputs"] = [
+            item for item in missing_inputs
+            if item["intended_priority"] == "required"
+        ]
+        manifest["missing_optional_inputs"] = [
+            item for item in missing_inputs
+            if item["intended_priority"] == "optional"
+        ]
+    if invalid_inputs:
+        manifest["invalid_inputs"] = invalid_inputs
 
     return manifest
 
@@ -670,7 +837,7 @@ def _main(argv=None) -> int:
     )
     ap.add_argument(
         "--theme",
-        default="default",
+        default=None,
         help=(
             "Chart theme name (default: default). "
             "Options: default, goldman, ms, cjk."
@@ -678,10 +845,27 @@ def _main(argv=None) -> int:
     )
     ap.add_argument(
         "--lang",
-        default="en-US",
+        default=None,
         help=(
             "Report language code (default: en-US). "
             "E.g., zh-CN, ja-JP, ko-KR."
+        ),
+    )
+    ap.add_argument(
+        "--coverage-profile",
+        choices=sorted(CHART_COVERAGE_PROFILES),
+        default="full_initiation",
+        help=(
+            "Required chart-input profile (default: full_initiation). "
+            "Use draft only for explicitly non-publishable work."
+        ),
+    )
+    ap.add_argument(
+        "--required-slots",
+        default=None,
+        help=(
+            "Comma-separated input-slot override for applicability-specific "
+            "coverage (for example dcf_result,comps,strategic_value)."
         ),
     )
     ap.add_argument(
@@ -746,27 +930,49 @@ def _main(argv=None) -> int:
             file=sys.stderr,
         )
 
-    # Normalise paths to be relative to the specified base when requested
-    if args.output_dir_base:
-        base = Path(args.output_dir_base).resolve()
-        for slot_key in list(engine_outputs):
-            try:
-                rel = (
-                    Path(engine_outputs[slot_key]).resolve().relative_to(base)
-                )
-                engine_outputs[slot_key] = str(rel.as_posix())
-            except ValueError:
-                pass
+    required_slots = None
+    if args.required_slots is not None:
+        required_slots = tuple(
+            slot.strip() for slot in args.required_slots.split(",")
+            if slot.strip()
+        )
+        if not required_slots:
+            print("ERROR: --required-slots cannot be empty", file=sys.stderr)
+            return 2
 
-    manifest = assemble_manifest(
-        engine_outputs,
-        meta,
-        ticker=args.ticker,
-        company=args.company,
-        valuation_date=args.valuation_date,
-        theme=args.theme,
-        lang=args.lang,
+    try:
+        manifest = assemble_manifest(
+            engine_outputs,
+            meta,
+            ticker=args.ticker,
+            company=args.company,
+            valuation_date=args.valuation_date,
+            theme=args.theme,
+            lang=args.lang,
+            coverage_profile=args.coverage_profile,
+            required_slots=required_slots,
+        )
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    # Identity validation above reads the original absolute discovery paths.
+    # Only after validation may the published manifest paths be made relative.
+    base = (
+        Path(args.output_dir_base).resolve()
+        if args.output_dir_base else Path(args.output).resolve().parent
     )
+    for slot_key, path_value in list(manifest["engine_outputs"].items()):
+        path_value = Path(
+            os.path.relpath(Path(path_value).resolve(), base)
+        ).as_posix()
+        manifest["engine_outputs"][slot_key] = path_value
+        for request in manifest["charts"]:
+            if request.get("input_slot") == slot_key:
+                request["in"] = path_value
+        for request in manifest["chart_requests"]:
+            if request.get("input_slot") == slot_key:
+                request["in"] = path_value
 
     out_path = args.output
     with open(out_path, "w", encoding="utf-8") as fh:

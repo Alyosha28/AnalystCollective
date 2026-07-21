@@ -143,6 +143,7 @@ def _main(argv=None) -> int:
     if args.json:
         print(json.dumps({
             "company": base.company,
+            "valuation_date": base.valuation_date,
             "solve_for": args.solve_for,
             "price": args.price,
             "base_value": base_value,

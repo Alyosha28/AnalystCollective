@@ -1,7 +1,16 @@
 # Output Templates
 
-Two deliverables: a **research report** (Mode A) and an **audit memo** (Mode B).
-Both are written for investors, in the register defined in
+Templates are selected by the machine-readable `coverage_mode`, not by an
+independent A/B/C vocabulary:
+
+| `coverage_mode` | Hero artifact | Minimum template |
+|---|---|---|
+| `full_initiation` | Full research report | Equity research report |
+| `focused_valuation` | Valuation memo | Header, question, applicable lenses, breakeven, risks, sources |
+| `critique` | Research critique memo | Critique template |
+| `refresh` | Update memo | Refresh template |
+| `research_skeleton` | Evidence/readiness brief | Identity, gaps, source/conflict registers; no formal call |
+All investor-facing variants use the register defined in
 [`report-voice.md`](report-voice.md) — **read it first.** The outlines below are
 *section maps for long-form prose*, not bullet skeletons to fill: each heading
 names the argument that section must develop in paragraphs. Lead with a stance;
@@ -14,10 +23,12 @@ weave numbers into sentences; keep exhibits sparse.
 A header block, then ~3,500–5,000 words of prose across these sections. Use a
 restrained authorial/institutional voice; never address the reader as "you"/"你".
 
-**Header (a compact block, not the whole report):** Company (ticker) · Rating ·
-Target/intrinsic value · Current price · Date. Then a 3–5 sentence **investment
-thesis** stated impersonally — the gap between value and price and the single
-reason it exists.
+**Header (a compact block, not the whole report):** Declare
+`coverage_mode`, `valuation_archetype`, `underwriting_status`, and
+`disclosure_mode`, then Company (ticker) · Current price
+· Date. Add Rating and Target/intrinsic value only for `target_ready` or
+`ownership_ready`; `preliminary` must say **No formal rating or target** and name
+the blockers. Then give a 3–5 sentence thesis/research question impersonally.
 
 **Opening.** The core thesis as a hook, in the author's voice — what the prevailing
 market debate gets wrong and what actually decides the call. (Damodaran opens with
@@ -45,6 +56,15 @@ multiple. Engine: `sotp.py`; method: [`holding-company-sotp.md`](holding-company
 the price implies, and whether those expectations are plausible. The crux of any
 over/undervaluation claim.
 
+**Strategic value bridge** (mandatory when the thesis invokes national strategy,
+critical minerals, energy security, maritime/logistics security, domestic
+substitution, strategic infrastructure, or explicit policy support). Start from
+the commercial DCF value, then show: (a) shareholder-capturable strategic value
+with the cash-flow/WACC/option/distribution transmission channel, (b) strategic
+obligations or policy constraints as negative value, and (c) national/social
+externalities disclosed outside the target price. Use
+[`strategic-value.md`](strategic-value.md) and `scripts/strategic_value.py`.
+
 **Scenarios.** Two to four internally-consistent futures (bull/base/bear), each a
 full driver set, with value ranges. Prefer discrete scenarios to a smooth
 simulation when the dominant risk is a structural break.
@@ -70,15 +90,23 @@ the result, the biases, the data vintage — honest self-falsification.
 **Key risks & disclaimer.** The monitorable risks, and a one-line not-advice
 disclaimer with data dates.
 
-**Disclosures & Certifications appendix (MANDATORY for every Mode A report).** This
-appendix is NOT optional — a report without it fails the self-audit gate and cannot be
-published under a regulated entity's name. The appendix must contain these minimum
-sections, detailed below in [Appendix B: Disclosures & Certifications](#appendix-b-disclosures--certifications):
+**Disclosure block (mode-dependent and never inferred).** Every report declares
+one `disclosure_mode`:
 
-1. **Analyst Certification** (SEC Regulation AC / 17 CFR 242.501 compliant)
-2. **Rating Distribution table** (FINRA Rule 2241(c) compliant)
+- `internal_research`: limitations, sources, risks, data dates, and a not-advice
+  disclaimer; no Reg AC or firm-level factual claims.
+- `publication_style_unverified`: polished house style, explicitly not cleared
+  for external circulation; no certification or negative conflict assertions.
+- `verified_external_circulation`: use Appendix B only after the user supplies
+  and verifies analyst/firm identity, compensation/conflicts context, rating
+  distribution, and applicable jurisdiction.
+
+For verified external circulation, the appendix contains these minimum sections:
+
+1. **Analyst Certification review field** (formatted for qualified Reg AC review; not a legal-sufficiency claim)
+2. **Rating Distribution review field** (formatted for qualified FINRA Rule 2241 review)
 3. **Meaning of Ratings** (definitions for each rating category)
-4. **Conflicts of Interest disclosure** (FINRA Rule 2241(c)(4) compliant, items A through I)
+4. **Conflicts of Interest review field** (items A through I for qualified FINRA Rule 2241 review)
 5. **Price Target Methodology** (at least two methods, triangulation approach, valuation horizon)
 6. **Risk Factors** (specific, monitorable risks to the thesis)
 7. **For China-listed names:** CSRC/SAC independence statement per the 2024 SAC 指引 (《证券公司提供投资价值研究报告行为指引》) and the 2025 SAC 《发布证券研究报告执业规范》修订版.
@@ -88,13 +116,13 @@ sections, detailed below in [Appendix B: Disclosures & Certifications](#appendix
 
 ---
 
-## Appendix B: Disclosures & Certifications (full template)
+## Appendix B: Verified external disclosures & certifications
 
-This is the mandatory disclosure appendix for every Mode A equity research report.
-The text below is **boilerplate with fill-in fields** denoted `[like this]`. The
-write-report agent MUST replace every bracket-bounded field with actual data from the
-analysis. Fields where the answer is "no" or "none" should state that plainly — never
-omit a required disclosure line.
+This template applies only to `verified_external_circulation`. The text below is
+boilerplate with fill-in fields denoted `[like this]`. Never guess or auto-complete
+them. The user must provide and verify the factual context; any unresolved field
+blocks external release. Internal or unverified reports use the short disclosure
+block above and must not claim regulatory certification.
 
 ### B.1 Analyst Certification (Reg AC)
 
@@ -200,6 +228,12 @@ specific comps set and multiples applied, or the SOTP components and holding-com
 discount, or the simulation parameters and distribution assumptions. Always state
 the resulting value range.]`
 
+**Strategic value bridge, if applicable:** State the commercial value, the net
+shareholder-capturable strategic value, the strategic-adjusted value, and the
+national/social externality value that was excluded from the target. The
+methodology must state why each included item is captured by shareholders and why
+excluded items are not.
+
 **Triangulation summary:**
 
 | Method | Value Range ($/share) | Weight |
@@ -286,22 +320,24 @@ Research Reports* (《发布证券研究报告执业规范》, 2025 revision):
 
 ### Placement note
 
-The Disclosures & Certifications appendix must be placed **after** the report
-conclusion and before any technical appendices (assumptions table, numbers ledger,
-chart sources). In the report structure, the full sequence is:
+Place the mode-appropriate disclosure block **after** the report conclusion and
+before technical appendices. For verified external circulation, place the full
+Disclosures & Certifications appendix there. The sequence is:
 
 ```
 [Report body sections: Header → Opening → Industry → Company → Theme → DCF → SOTP →
- Market-Implied → Scenarios → Evaluation of Narratives → Catalysts → Conclusion →
- Limitations]
-→ Disclosures & Certifications (B.1 through B.7, plus B.8 if China-listed)
+ Market-Implied → Strategic Value Bridge (if applicable) → Scenarios →
+ Evaluation of Narratives → Catalysts → Conclusion → Limitations]
+→ Mode-appropriate disclosure block
+→ [Only for verified external circulation: B.1 through B.7, plus B.8 if applicable]
 → Appendix A: Numbers Ledger
 → [Optional: Assumptions table, Chart index, Sources]
 ```
 
-The front page or header of the report must contain a reference directing readers to
-the Disclosures & Certifications appendix, per FINRA Rule 2241(c)(6): *"Disclosures
-and certifications appear at the end of this report."*
+For verified external circulation in a context where FINRA Rule 2241(c)(6)
+applies, the front page or header should direct readers to the appendix:
+*"Disclosures and certifications appear at the end of this report."* Do not add
+this regulated-publication language to internal or unverified work.
 
 ---
 

@@ -8,7 +8,7 @@ Pipeline (auto-selects best available engine):
   5. [If --chart-index] Verify chart coverage against chart-index.json
      (Type-A programmatic gate — PRE-RENDER FAIL on required missing)
   6. Render HTML -> PDF via WeasyPrint (primary) or Playwright (fallback)
-  7. Verify output (file exists, size <5MB)
+  7. Verify output (non-empty PDF signature, size <5MB)
 
 Usage:
   python render_pdf.py path/to/report.md --out path/to/report.pdf
@@ -207,8 +207,8 @@ def load_chart_index(chart_index_path: str) -> dict:
     """
     path = Path(chart_index_path)
     if not path.exists():
-        sys.stderr.write(f"[WARN] Chart index not found: {chart_index_path}\n")
-        return {"ticker": "", "required": [], "optional": []}
+        sys.stderr.write(f"[ERROR] Chart index not found: {chart_index_path}\n")
+        return {"ticker": "", "required": [], "optional": [], "valid": False}
 
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -216,28 +216,93 @@ def load_chart_index(chart_index_path: str) -> dict:
         sys.stderr.write(
             f"[ERROR] Failed to parse chart index {chart_index_path}: {exc}\n"
         )
-        return {"ticker": "", "required": [], "optional": []}
+        return {"ticker": "", "required": [], "optional": [], "valid": False}
+
+    if not isinstance(data, dict):
+        sys.stderr.write(
+            f"[ERROR] Chart index root must be an object: {chart_index_path}\n"
+        )
+        return {"ticker": "", "required": [], "optional": [], "valid": False}
 
     ticker = data.get("ticker", "")
+    schema_name = data.get("$schema", "")
+    coverage = data.get("coverage")
+    strict_coverage = (
+        schema_name in {
+            "equity-research output-manifest v2",
+            "equity-research chart-index v2",
+        }
+        or "coverage" in data
+    )
+    if strict_coverage and (
+        not isinstance(coverage, dict)
+        or coverage.get("complete") is not True
+        or coverage.get("publication_eligible") is not True
+    ):
+        status = (
+            coverage.get("status", "UNCONFIGURED")
+            if isinstance(coverage, dict) else "UNCONFIGURED"
+        )
+        sys.stderr.write(
+            f"[ERROR] Chart coverage contract is not publishable: {status}\n"
+        )
+        return {
+            "ticker": ticker, "required": [], "optional": [],
+            "valid": False, "coverage_status": status,
+        }
 
     # Format 2: output-manifest style — construct stems
     if "chart_requests" in data:
+        requests = data["chart_requests"]
+        if not isinstance(requests, list):
+            return {"ticker": ticker, "required": [], "optional": [], "valid": False}
         required = []
         optional = []
-        for cr in data["chart_requests"]:
-            kind = cr.get("kind", "")
+        for cr in requests:
+            if not isinstance(cr, dict):
+                return {"ticker": ticker, "required": [], "optional": [], "valid": False}
+            kind = cr.get("name") or cr.get("kind", "")
             priority = cr.get("priority", "required")
+            if not isinstance(kind, str) or not kind or priority not in {
+                "required", "optional"
+            }:
+                return {"ticker": ticker, "required": [], "optional": [], "valid": False}
             stem = f"{ticker}_{kind}"
             if priority == "required":
                 required.append(stem)
             else:
                 optional.append(stem)
-        return {"ticker": ticker, "required": required, "optional": optional}
+        return {
+            "ticker": ticker, "required": required, "optional": optional,
+            "valid": True,
+            "coverage_status": coverage.get("status") if isinstance(coverage, dict) else None,
+        }
 
-    # Format 1: simple — stems already formed
+    # Format 1: simple — stems already formed.  Generated chart indexes also
+    # carry a files[] list; if an older index lacks explicit coverage, derive it
+    # from each file's priority instead of silently accepting an empty gate.
     required = data.get("required", [])
     optional = data.get("optional", [])
-    return {"ticker": ticker, "required": list(required), "optional": list(optional)}
+    if not isinstance(required, list) or not isinstance(optional, list):
+        return {"ticker": ticker, "required": [], "optional": [], "valid": False}
+    if not required and not optional and isinstance(data.get("files"), list):
+        for item in data["files"]:
+            if not isinstance(item, dict) or not item.get("kind"):
+                continue
+            stem = f"{ticker}_{item['kind']}"
+            if item.get("priority", "required") == "required":
+                required.append(stem)
+            else:
+                optional.append(stem)
+    if not all(isinstance(stem, str) and stem for stem in required + optional):
+        return {"ticker": ticker, "required": [], "optional": [], "valid": False}
+    return {
+        "ticker": ticker,
+        "required": list(dict.fromkeys(required)),
+        "optional": list(dict.fromkeys(optional)),
+        "valid": True,
+        "coverage_status": coverage.get("status") if isinstance(coverage, dict) else None,
+    }
 
 
 def verify_chart_coverage(
@@ -300,7 +365,10 @@ def verify_chart_coverage(
             for m in img_re.finditer(document_text)
         }
 
-        found = found_comments | found_missing | found_img
+        # A visible CHART MISSING placeholder is evidence of a failed embed,
+        # never evidence that coverage succeeded. If a stale success marker and
+        # a placeholder coexist, the placeholder wins.
+        found = (found_comments | found_img) - found_missing
     else:
         # Markdown mode: ![](figs/stem) or ![](figs/stem.ext)
         chart_ref_re = re.compile(
@@ -324,6 +392,7 @@ def verify_chart_coverage(
         "embedded": embedded,
         "extra": extra,
         "all_expected": sorted(all_expected),
+        "placeholders": sorted(found_missing) if scan_mode == "html" else [],
     }
 
 
@@ -379,9 +448,23 @@ def _img_to_data_uri(img_path: Path) -> Optional[str]:
     if mime is None:
         return None
     try:
-        b64 = base64.b64encode(img_path.read_bytes()).decode("ascii")
+        raw = img_path.read_bytes()
+        if not raw:
+            raise ValueError("image file is empty")
+        suffix = img_path.suffix.lower()
+        if suffix == ".png" and not raw.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError("invalid PNG signature")
+        if suffix in {".jpg", ".jpeg"} and not raw.startswith(b"\xff\xd8"):
+            raise ValueError("invalid JPEG signature")
+        if suffix == ".gif" and not raw.startswith((b"GIF87a", b"GIF89a")):
+            raise ValueError("invalid GIF signature")
+        if suffix == ".svg":
+            root = ET.fromstring(raw)
+            if root.tag.rsplit("}", 1)[-1].lower() != "svg":
+                raise ValueError("root element is not <svg>")
+        b64 = base64.b64encode(raw).decode("ascii")
         return f"data:{mime};base64,{b64}"
-    except OSError as exc:
+    except (OSError, ET.ParseError, ValueError) as exc:
         sys.stderr.write(f"[WARN] Failed to read image {img_path}: {exc}\n")
         return None
 
@@ -440,6 +523,9 @@ def _resolve_charts(md_text: str, figs_dir: str,
         if inline_svg and img_path.suffix.lower() == ".svg":
             try:
                 svg_content = img_path.read_text(encoding="utf-8")
+                root = ET.fromstring(svg_content)
+                if root.tag.rsplit("}", 1)[-1].lower() != "svg":
+                    raise ValueError("root element is not <svg>")
                 # Remove XML declaration and doctype — keep only <svg>...</svg>
                 svg_content = re.sub(
                     r'<\?xml[^?]*\?>', '', svg_content, count=1,
@@ -460,17 +546,24 @@ def _resolve_charts(md_text: str, figs_dir: str,
                 sys.stderr.write(
                     f"[WARN] Failed to inline SVG {img_path}: {exc}\n"
                 )
+                return (
+                    f'<div class="chart-missing" data-chart="{stem}" '
+                    f'style="border:1pt dashed red;padding:12pt;text-align:center;'
+                    f'color:red;">'
+                    f'[CHART EMBED FAILED: {stem}]</div>'
+                )
 
         # Embed as a base64 data URI (path-independent — survives non-ASCII dirs)
         data_uri = _img_to_data_uri(img_path)
         if data_uri is None:
-            # Last-resort fallback: bare path (may fail on non-ASCII dirs)
-            rel_path = str(img_path).replace("\\", "/")
-            data_uri = rel_path
             sys.stderr.write(
-                f"[WARN] Could not base64-embed {img_path.name}; "
-                f"falling back to a path reference that may not load in "
-                f"Chromium on non-ASCII directories.\n"
+                f"[WARN] Could not embed {img_path.name}; marking chart missing.\n"
+            )
+            return (
+                f'<div class="chart-missing" data-chart="{stem}" '
+                f'style="border:1pt dashed red;padding:12pt;text-align:center;'
+                f'color:red;">'
+                f'[CHART EMBED FAILED: {stem}]</div>'
             )
         return (
             f'<!-- chart: {img_path.name} -->\n'
@@ -1040,7 +1133,9 @@ def _render_with_fallback(
                     f"[INFO] Pandoc-only: generated {html_out_path}\n"
                     f"  To convert to PDF, install weasyprint and re-run.\n"
                 )
-                result = html_out_path
+                # HTML is a useful diagnostic artifact, but it is not a PDF
+                # and therefore can never satisfy this function's contract.
+                result = None
             except Exception as exc:
                 sys.stderr.write(f"[ERROR] Pandoc-only failed: {exc}\n")
         if result:
@@ -1058,6 +1153,8 @@ def verify_pdf(pdf_path: str, max_size_mb: float = 5.0) -> dict:
     result = {
         "pdf_path": pdf_path,
         "exists": False,
+        "nonempty": False,
+        "signature_ok": False,
         "size_bytes": 0,
         "size_mb": 0.0,
         "size_ok": False,
@@ -1070,9 +1167,20 @@ def verify_pdf(pdf_path: str, max_size_mb: float = 5.0) -> dict:
     result["exists"] = True
     result["size_bytes"] = os.path.getsize(pdf_path)
     result["size_mb"] = result["size_bytes"] / (1024 * 1024)
-    result["size_ok"] = result["size_mb"] <= max_size_mb
+    result["nonempty"] = result["size_bytes"] > 0
+    result["size_ok"] = result["nonempty"] and result["size_mb"] <= max_size_mb
+    try:
+        with open(pdf_path, "rb") as fh:
+            result["signature_ok"] = fh.read(5) == b"%PDF-"
+    except OSError:
+        result["signature_ok"] = False
 
-    result["all_checks_pass"] = result["exists"] and result["size_ok"]
+    result["all_checks_pass"] = (
+        result["exists"]
+        and result["nonempty"]
+        and result["signature_ok"]
+        and result["size_ok"]
+    )
 
     return result
 
@@ -1186,6 +1294,12 @@ def render(md_path: str, pdf_path: str,
     if chart_index:
         print(f"\nChart index: {chart_index}")
         ci = load_chart_index(chart_index)
+        if not ci.get("valid"):
+            sys.stderr.write("[FAIL] PRE-RENDER FAIL — chart index is missing or invalid.\n")
+            return None
+        if not (ci["required"] or ci["optional"]):
+            sys.stderr.write("[FAIL] PRE-RENDER FAIL — chart index declares no expected charts.\n")
+            return None
         if ci["required"] or ci["optional"]:
             coverage = verify_chart_coverage(ci, html_body, scan_mode="html")
 
@@ -1251,11 +1365,12 @@ def render(md_path: str, pdf_path: str,
             f"PDF: {verification['size_mb']:.1f} MB "
             f"({'OK' if verification['size_ok'] else 'OVERSIZE'})"
         )
-        if not verification["size_ok"]:
+        if not verification["all_checks_pass"]:
             sys.stderr.write(
-                f"[WARN] PDF exceeds {5.0}MB. "
-                "Consider using SVG charts or enabling font subsetting.\n"
+                "[FAIL] Renderer did not produce a valid, non-empty PDF "
+                "within the size limit.\n"
             )
+            return None
 
         # Step 8: Visual self-verification (catches logo overlap / oversized
         # charts / tofu that file-size checks never will).

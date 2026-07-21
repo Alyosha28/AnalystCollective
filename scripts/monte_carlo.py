@@ -49,20 +49,9 @@ except ImportError:
 #   ("triangular", low, mode, high)   -- bounded, for margins / ratios / CoC
 #   ("lognormal", median, sigma)      -- positive & right-skewed, for revenue
 #
-# The values below are NVDA-specific LAST-RESORT FALLBACKS.  `simulate()` will
-# auto-derive target_operating_margin, sales_to_capital, terminal_growth,
-# terminal_revenue, and cost_of_capital_initial from the base case whenever the
-# caller does not supply an explicit override.  The DEFAULT_DISTRIBUTIONS dict
-# serves only as a safety net when auto-derivation cannot produce a positive
-# centre (e.g. negative base margin).  In normal usage the NVDA numbers are
-# never reached; they exist to prevent a crash, not to centre the distribution.
-DEFAULT_DISTRIBUTIONS = {
-    "terminal_revenue": ("lognormal", 267_000.0, 0.33),
-    "target_operating_margin": ("triangular", 0.30, 0.40, 0.50),
-    "sales_to_capital": ("triangular", 0.65, 1.15, 1.94),
-    "cost_of_capital_initial": ("triangular", 0.0885, 0.1221, 0.15),
-    "terminal_growth": ("triangular", 0.025, 0.0385, 0.045),
-}
+# No issuer-specific fallback priors are permitted.  Every default distribution
+# is derived from the supplied base case; explicit caller overrides take priority.
+DEFAULT_DISTRIBUTIONS = {}
 
 
 # Margin-of-safety buy-band. MoS = clamp(K * coefficient-of-dispersion, FLOOR, CEIL),
@@ -118,7 +107,7 @@ def mos_band(values):
     }
 
 
-def json_summary(values, price=None) -> dict:
+def json_summary(values, price=None, metadata=None) -> dict:
     """Machine-readable summary for charts.py / programmatic consumers."""
     n = len(values)
     pcts = {str(int(q * 100)): _percentile(values, q)
@@ -137,19 +126,27 @@ def json_summary(values, price=None) -> dict:
         out["price"] = price
         out["price_percentile"] = sum(1 for v in values if v <= price) / n
         out["p_value_ge_price"] = sum(1 for v in values if v >= price) / n
+    if metadata is not None:
+        out["simulation"] = metadata
     return out
 
 
-def simulate(base_inp, trials=20000, seed=42, distributions=None):
+def simulate(base_inp, trials=20000, seed=42, distributions=None, return_metadata=False):
     rng = random.Random(seed)
     merge = distributions or {}
     d = {**DEFAULT_DISTRIBUTIONS, **merge}
     n = base_inp.horizon
+    # Segment paths override aggregate revenue_growth in ValuationInputs.  Monte
+    # Carlo samples an aggregate terminal-revenue distribution, so collapse a
+    # segmented base case to its exact aggregate year-0 revenue for each trial;
+    # otherwise the sampled driver would be silently ignored.
+    trial_base_revenue = (
+        sum(segment.base_revenue for segment in base_inp.segments)
+        if base_inp.segments else base_inp.base_revenue
+    )
 
     # Auto-derive distributions that were NOT explicitly overridden by the caller.
-    # DEFAULT_DISTRIBUTIONS are NVDA-specific placeholders; for any other company
-    # they produce a value distribution centred on the wrong company's economics.
-    # When the caller doesn't supply their own spec for a driver, we centre the
+    # When the caller doesn't supply its own spec for a driver, centre the
     # distribution on the base case's own values (Damodaran's "simulate around the
     # analyst's base-case estimate" discipline).
     #
@@ -179,10 +176,10 @@ def simulate(base_inp, trials=20000, seed=42, distributions=None):
     #   gets a ~13x inflated median.
     if "target_operating_margin" not in merge:
         base_margin = base_inp.target_operating_margin
-        if base_margin > 0:
-            lo = max(0.005, base_margin * 0.50)
-            hi = min(0.95, base_margin * 1.50)
-            d["target_operating_margin"] = ("triangular", lo, base_margin, hi)
+        spread = max(0.05, abs(base_margin) * 0.50)
+        lo = max(-0.95, base_margin - spread)
+        hi = min(0.95, base_margin + spread)
+        d["target_operating_margin"] = ("triangular", lo, base_margin, hi)
     # sales_to_capital: triangular centred on the base case's own S2C with a
     #   +/-50% spread (lo ~0.50x mode, hi ~1.67x mode), clamped to [0.10, 5.0].
     #   Without this a 0.55 S2C capital-intensive cyclical (Freeport) samples
@@ -200,9 +197,11 @@ def simulate(base_inp, trials=20000, seed=42, distributions=None):
     if "terminal_growth" not in merge:
         base_g = base_inp.terminal_growth
         if base_g > 0:
-            lo = max(0.005, base_g * 0.65)
+            lo = max(0.0, base_g * 0.65)
             hi = min(0.06, base_g * 1.17)
             d["terminal_growth"] = ("triangular", lo, base_g, hi)
+        else:
+            d["terminal_growth"] = None
 
     values, skipped = [], 0
     for _ in range(trials):
@@ -219,13 +218,13 @@ def simulate(base_inp, trials=20000, seed=42, distributions=None):
         # {"terminal_growth": None} in the distributions override.
         if d.get("terminal_growth") is not None:
             g_term = _sample(rng, d["terminal_growth"])
-            g_term = max(0.005, min(g_term,
-                                    base_inp.cost_of_capital_terminal - 0.005,
-                                    base_inp.terminal_roc - 0.005))
+            g_term = max(0.0, min(g_term,
+                                  base_inp.cost_of_capital_terminal - 0.0001,
+                                  base_inp.terminal_roc - 0.0001))
         else:
             g_term = base_inp.terminal_growth
 
-        growth = build_declining_growth(base_inp.base_revenue, rev_y10,
+        growth = build_declining_growth(trial_base_revenue, rev_y10,
                                          g_term, n)
         # Terminal CoC is the MATURE / market-average rate to which all
         # companies converge -- it is independent of the initial CoC draw.
@@ -241,7 +240,9 @@ def simulate(base_inp, trials=20000, seed=42, distributions=None):
                        base_inp.cost_of_capital_terminal)
         try:
             trial = base_inp.with_(
+                base_revenue=trial_base_revenue,
                 revenue_growth=growth,
+                segments=(),
                 target_operating_margin=margin,
                 sales_to_capital=s2c,
                 cost_of_capital_initial=coc,
@@ -252,6 +253,19 @@ def simulate(base_inp, trials=20000, seed=42, distributions=None):
         except ValueError:
             skipped += 1                          # invalid draw; drop it, don't crash
     values.sort()
+    if return_metadata:
+        metadata = {
+            "seed": seed,
+            "trials_requested": trials,
+            "trials_accepted": len(values),
+            "trials_skipped": skipped,
+            "distributions": {
+                key: (list(spec) if isinstance(spec, tuple) else spec)
+                for key, spec in d.items()
+            },
+            "segmented_base_collapsed_to_aggregate": bool(base_inp.segments),
+        }
+        return values, skipped, metadata
     return values, skipped
 
 
@@ -304,9 +318,19 @@ def _main(argv=None) -> int:
                          "values) instead of the text report -- consumed by charts.py")
     args = ap.parse_args(argv)
     base = load_inputs(args.assumptions)
-    values, skipped = simulate(base, trials=args.trials, seed=args.seed)
+    values, skipped, metadata = simulate(
+        base,
+        trials=args.trials,
+        seed=args.seed,
+        return_metadata=True,
+    )
     if args.json:
-        print(json.dumps(json_summary(values, price=args.price), indent=2))
+        payload = json_summary(values, price=args.price, metadata=metadata)
+        payload.update({
+            "company": base.company,
+            "valuation_date": base.valuation_date,
+        })
+        print(json.dumps(payload, indent=2))
         return 0
     print(report(values, price=args.price))
     if skipped:
