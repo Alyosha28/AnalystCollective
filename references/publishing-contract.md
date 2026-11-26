@@ -1,8 +1,8 @@
 # Publishing Contract
 
 Read this before writing, charting, auditing, or rendering a report. It is the
-shared contract between `write-report`, `generate-charts`, `generate-pdf`, and
-`self-audit`.
+shared contract across `write-report`, `type-b-review`, and the `ac` CLI
+(`ac charts`, `ac render`, `ac release`).
 
 ## 1. Report Language Lock
 
@@ -17,11 +17,11 @@ Choose `report_lang` before the first draft:
 
 Propagate the same language into:
 
-- report markdown;
-- chart manifest (`lang`);
+- report markdown (`report/report.md`);
+- chart manifest (`ac charts --lang <lang>`);
 - chart titles, axes, legends, and source notes;
-- PDF renderer (`--lang` or project wrapper auto-detection);
-- lint and self-audit checks.
+- PDF renderer (`ac render --lang <lang>`);
+- strict lint (`lint_report(..., strict=True)`) and Type-B review.
 
 For Chinese reports, English may appear only in tickers, company legal names,
 proper nouns, source titles, quoted source snippets, formulas, and unavoidable
@@ -78,8 +78,7 @@ Rules:
 - Reported fact, management guidance, provider consensus, derived calculation,
   model assumption, and derived proxy are different evidence labels. A proxy
   must never be relabelled as consensus.
-- Use stable source IDs and validate the sidecar contract in
-  `references/research-package-contract.md`.
+- Use stable `SRC-...` IDs and validate via `ac sync-package`.
 
 ## 3. Cyclical Valuation Discipline
 
@@ -113,8 +112,7 @@ Markdown chart references use:
 ![](figs/<TICKER>_<kind>)
 ```
 
-No file extension. No ticker subdirectory. The renderer tries SVG first, then
-PNG.
+No file extension. No ticker subdirectory. `ac render` resolves SVG first, then PNG.
 
 For Chinese reports:
 
@@ -123,15 +121,18 @@ For Chinese reports:
 - figure prefixes must render as `图表 N：`, not `Figure N:`;
 - units should be localized where natural (`亿元`, `%`, `倍`).
 
-## 5. Pre-Publish Gates
+## 5. Pre-Publish Gates (`ac` CLI)
 
-Fresh reports must pass:
+Fresh reports must pass the full zero-LLM pipeline:
 
 ```bash
-python scripts/validate_assumptions.py output/TICKER_assumptions.json
-python scripts/validate_research_package.py output/TICKER_research_package.json --assumptions output/TICKER_assumptions.json
-python scripts/report_lint.py output/TICKER_research_report.md --strict
-python skills/generate-pdf/scripts/render_pdf.py TICKER_report.md --out TICKER_report.pdf --chart-index figs/chart-index.json
+ac sync-package <TICKER>
+ac run <TICKER> --price <PRICE>
+ac charts <TICKER> --lang <lang>
+ac render <TICKER> --lang <lang> --verify-visual
+ac review-pack <TICKER> --gate final
+ac verdict record <TICKER> --gate final --in <verdict.json> --author-family <family>
+ac release <TICKER> --json
 ```
 
 The report must declare `underwriting_status` and `disclosure_mode`. A
@@ -145,7 +146,8 @@ No retry limit can waive a failed Type-A gate, an unresolved CRITICAL, or a
 formal-target readiness blocker. The only valid outcomes are `BLOCKED` or a
 clearly labelled `DRAFT_ONLY`/`preliminary` artifact without a formal call.
 
-After PDF generation, inspect preview PNGs or rendered PDF pages. Confirm:
+After `ac render --verify-visual`, inspect `coverage/<TICKER>/report/previews/page_*.png`
+during Gate 2 (`type-b-review`). Confirm:
 
 - first-page posture box language matches `report_lang` and readiness status;
 - all charts are embedded and legible;
@@ -154,5 +156,6 @@ After PDF generation, inspect preview PNGs or rendered PDF pages. Confirm:
 - page numbers, disclosure appendix, and disclaimer exist;
 - no forbidden English template labels remain in a Chinese report.
 
-If a Type-B gate cannot be independently reviewed, record it as unverified and
-carry the limitation into the final note. Do not silently self-acquit.
+If a Type-B gate cannot be independently reviewed, record it explicitly with
+`ac verdict record ... --unverified` (`INTERNAL_UNVERIFIED`) and carry the
+limitation into the final note. Never silently self-acquit.

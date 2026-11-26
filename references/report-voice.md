@@ -71,9 +71,9 @@ reader must be able to tell a fact from a judgment.
   data"; it is what lets a stranger audit the call.
 - **Never state a number you cannot source.** If it is an estimate, say so and give
   the basis — an honest "own estimate" beats a fake precision or a fabricated cite.
-- **Mechanical gate:** `scripts/report_lint.py` flags numeric mentions with no
-  adjacent source marker and a missing ledger. Run it before publishing; under
-  `--strict` these become blocking.
+- **Mechanical gate:** `ac render` (`analyst_collective.publishing.lint`) flags numeric mentions with no
+  adjacent source marker and a missing ledger. Run it before publishing; strict mode
+  is the default and turns these into blocking errors.
 
 ## Quick self-check before delivering
 - [ ] `grep` the body for second-person "你"/"you" → only inside quoted market views.
@@ -89,7 +89,7 @@ reader must be able to tell a fact from a judgment.
       certification, compensation, conflict, or rating-distribution facts. Only
       user-verified external circulation uses a complete Appendix B with no placeholders.
 - [ ] Carries a not-advice disclaimer and data dates.
-- [ ] **`python scripts/report_lint.py <report>` passes** (use `--strict` for a fresh report).
+- [ ] **`ac render <TICKER>` passes** (strict lint is enabled by default).
 
 ## Integration
 - Templates: [`output-templates.md`](output-templates.md)

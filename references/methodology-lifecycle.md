@@ -140,7 +140,7 @@ operating leverage kicks in, but reinvestment is still heavy. The company is
 "building the business, converting potential into actual revenues."
 
 **Valuation approach:** The skill's **Default** archetype with high-growth
-parameters. Use the standard FCFF engine (`dcf_valuation.py`) with a revenue path
+parameters. Use the standard FCFF engine (`ac run`, `analyst_collective.engine.dcf`) with a revenue path
 that declines over the horizon toward the riskfree rate. The key is modeling
 **when growth decelerates and to what level**, and when margins reach their target.
 
@@ -302,12 +302,12 @@ re-enter an earlier phase — but this is rare and the burden of proof is high.
 
 | Phase | Engine | Key driver emphasis | Special handling |
 |-------|--------|--------------------|--------------------|
-| Start-Up | `dcf_valuation.py` + failure branch variant | TAM × probability-of-success; cash burn and runway | Option-like valuation; narrative is everything; the "story → numbers" link is speculative. Use `failure_probability` (high, 50–90%) and a low `failure_value_per_share`. Consider a venture-capital method as cross-check. |
-| Young Growth | `dcf_valuation.py` + failure branch | Revenue path from small base; margin glide from negative to positive target; reinvestment efficiency | Full "Young" archetype treatment (`playbook-young.md`). Explicit-period PV is often *negative*; terminal value >100% of operating value. Unit economics must improve with scale. |
-| High Growth | `dcf_valuation.py` (standard) | Revenue growth (TAM × share), declining over horizon; margin expansion path; reinvestment to sustain growth | Standard 4-driver DCF. Key sensitivity is *when* growth decelerates and margins peak. "Big Market Delusion" check is essential. |
-| Mature Growth | `dcf_valuation.py` (standard) | Margin path to steady-state; cost of capital glide to mature average; competitive advantage period (CAP) | Standard DCF at its strongest. Emphasis shifts from growth to durability — ROIC-WACC spread and CAP. Terminal value is large but defensible. |
-| Mature Stable | `dcf_valuation.py` (low/zero growth) | Terminal growth ≤ riskfree; terminal ROC near WACC (limited excess returns); payout ratio high | Terminal value dominates (70–85%+). Scrutinize terminal ROC: a perpetual spread over WACC must be defended by a moat. |
-| Decline | `dcf_valuation.py` (negative growth) + liquidation floor | Negative growth path; margin compression; liquidation value as floor; debt paydown schedule | Terminal value may be a liquidation value, not a going-concern terminal. Cross-check: price/book (liquidation-adjusted). |
+| Start-Up | `dcf` + failure branch variant | TAM × probability-of-success; cash burn and runway | Option-like valuation; narrative is everything; the "story → numbers" link is speculative. Use `failure_probability` (high, 50–90%) and a low `failure_value_per_share`. Consider a venture-capital method as cross-check. |
+| Young Growth | `dcf` + failure branch | Revenue path from small base; margin glide from negative to positive target; reinvestment efficiency | Full "Young" archetype treatment (`playbook-young.md`). Explicit-period PV is often *negative*; terminal value >100% of operating value. Unit economics must improve with scale. |
+| High Growth | `dcf` (standard) | Revenue growth (TAM × share), declining over horizon; margin expansion path; reinvestment to sustain growth | Standard 4-driver DCF. Key sensitivity is *when* growth decelerates and margins peak. "Big Market Delusion" check is essential. |
+| Mature Growth | `dcf` (standard) | Margin path to steady-state; cost of capital glide to mature average; competitive advantage period (CAP) | Standard DCF at its strongest. Emphasis shifts from growth to durability — ROIC-WACC spread and CAP. Terminal value is large but defensible. |
+| Mature Stable | `dcf` (low/zero growth) | Terminal growth ≤ riskfree; terminal ROC near WACC (limited excess returns); payout ratio high | Terminal value dominates (70–85%+). Scrutinize terminal ROC: a perpetual spread over WACC must be defended by a moat. |
+| Decline | `dcf` (negative growth) + liquidation floor | Negative growth path; margin compression; liquidation value as floor; debt paydown schedule | Terminal value may be a liquidation value, not a going-concern terminal. Cross-check: price/book (liquidation-adjusted). |
 
 ### Narrative emphasis by phase
 
@@ -413,7 +413,7 @@ major implications for sum-of-the-parts valuation.
 ## 6. Integration with archetype classification
 
 The life-cycle phase is a **companion dimension** to the business-model archetype
-used in `skills/classify-archetype/SKILL.md`. The archetype answers "what kind of
+used in `skills/underwrite-research/SKILL.md`. The archetype answers "what kind of
 business is this?" (operating company, financials, cyclical, holding company). The
 life-cycle phase answers "how old is this business?" and determines the narrative
 emphasis and driver sensitivity.
@@ -429,14 +429,11 @@ emphasis and driver sensitivity.
 
 ### How this affects the pipeline
 
-1. **classify-archetype** now produces BOTH an archetype AND a life-cycle phase.
+1. **underwrite-research** produces BOTH an archetype AND a life-cycle phase, and calibrates CAP expectations (longer CAP for Mature Growth than High Growth, minimal CAP for Decline).
 2. **build-assumptions** uses the phase to determine: margin glide shape,
    cost-of-capital glide timing, terminal value structure, and failure probability.
 3. **write-report** uses the phase for the "Industry & macro" section's life-cycle
    framing and the "Story → numbers" section's narrative emphasis.
-4. **durability-check** uses the phase to calibrate CAP expectations — a longer
-   CAP is expected for Mature Growth than for High Growth, and no meaningful CAP
-   for Decline.
 
 ---
 
@@ -464,7 +461,7 @@ emphasis and driver sensitivity.
   (now updated to reference current data and the lifecycle framework).
 - `input-estimation.md` — How to estimate the four value drivers, now including
   phase-specific guidance and current implied ERP references.
-- `skills/classify-archetype/SKILL.md` — Archetype + life-cycle phase classification.
+- `skills/underwrite-research/SKILL.md` — Archetype + life-cycle phase classification and durability underwriting.
 - `playbook-young.md` — Valuation playbook for Young Growth companies.
 - `playbook-mature.md` — Valuation playbook for Mature Stable / Decline companies.
 - `playbook-cyclical.md` — Valuation playbook for Cyclical companies.

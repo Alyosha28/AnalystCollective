@@ -46,11 +46,11 @@ chain; the size and growth of the prize.
 
 **Story → numbers (intrinsic DCF).** Translate the narrative into the four drivers
 — each justified in a sentence or two with its basis and a low/base/high — then the
-value and the % of value sitting in the terminal. Engine: `dcf_valuation.py`.
+value and the % of value sitting in the terminal. Engine: `ac run` (`analyst_collective.engine.dcf`).
 
 **Sum-of-the-parts** (holding-co hybrids only). Core operating value + investment
 portfolio (with haircuts) + net cash → per share; plus the stub / implied-core
-multiple. Engine: `sotp.py`; method: [`holding-company-sotp.md`](holding-company-sotp.md).
+multiple. Engine: `ac run --archetype holding --sotp <sotp.json>` (`analyst_collective.engine.sotp`); method: [`holding-company-sotp.md`](holding-company-sotp.md).
 
 **What the market is pricing.** Reverse-DCF and breakeven — the growth/margin/CoC
 the price implies, and whether those expectations are plausible. The crux of any
@@ -63,7 +63,7 @@ the commercial DCF value, then show: (a) shareholder-capturable strategic value
 with the cash-flow/WACC/option/distribution transmission channel, (b) strategic
 obligations or policy constraints as negative value, and (c) national/social
 externalities disclosed outside the target price. Use
-[`strategic-value.md`](strategic-value.md) and `scripts/strategic_value.py`.
+[`strategic-value.md`](strategic-value.md) and `ac run --strategic` (`analyst_collective.engine.strategic`).
 
 **Scenarios.** Two to four internally-consistent futures (bull/base/bear), each a
 full driver set, with value ranges. Prefer discrete scenarios to a smooth
@@ -387,7 +387,7 @@ by date.
 stands and why. If a driver broke: the re-run engine output, the new value, and a
 one-paragraph explanation of exactly what moved it (the NVDA $240→$87 discipline).
 
-**Price-implied re-test.** Re-run `reverse_dcf.py` at the current price — has the
+**Price-implied re-test.** Re-run `ac run <TICKER> --price <CURRENT_PRICE>` (checks `reverse_dcf.json`) at the current price — has the
 gap that mattered widened or closed? Is the market now pricing more or less?
 
 **Refreshed catalyst calendar & triggers.** Updated dated events and the monitoring

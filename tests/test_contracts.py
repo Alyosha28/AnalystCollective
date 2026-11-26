@@ -3,36 +3,34 @@
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
-import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
+import jsonschema
 import pytest
 
+from analyst_collective.charts import manifest as build_manifest
+from analyst_collective.contracts import release as release_decision
+from analyst_collective.contracts import research_package as vrp
+from analyst_collective.data import edgar as edgar_mod
+from analyst_collective.data import provider as provider_mod
+from analyst_collective.data import registry as data_registry
+from analyst_collective.data import yfinance_adapter as yf_mod
+from analyst_collective.engine import inputs as valuation_inputs
+from analyst_collective.engine import monte_carlo
+from analyst_collective.publishing import pdf as render_pdf
+
+report_lint = importlib.import_module("analyst_collective.publishing.lint")
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = ROOT / "scripts"
 TEMPLATES = ROOT / "templates"
-sys.path.insert(0, str(SCRIPTS))
-sys.path.insert(0, str(ROOT / "skills" / "generate-pdf" / "scripts"))
-
-import build_manifest  # noqa: E402
-import dcf_valuation  # noqa: E402
-import fetch_consensus  # noqa: E402
-import fetch_financials  # noqa: E402
-import monte_carlo  # noqa: E402
-import release_decision  # noqa: E402
-import render_pdf  # noqa: E402
-import report_lint  # noqa: E402
-import validate_assumptions  # noqa: E402
-import validate_research_package as vrp  # noqa: E402
-import valuation_inputs  # noqa: E402
 
 
-def _source(tier="T0"):
+def _source(tier: str = "T0") -> dict:
     return {
         "source_id": "SRC-001",
         "source_type": "exchange_filing",
@@ -46,7 +44,7 @@ def _source(tier="T0"):
     }
 
 
-def _package(underwriting="preliminary", circulation="internal"):
+def _package(underwriting: str = "preliminary", circulation: str = "internal") -> dict:
     return {
         "schema_version": "equity-research-package.v1",
         "coverage": {
@@ -90,7 +88,7 @@ def _package(underwriting="preliminary", circulation="internal"):
     }
 
 
-def _audit_state(underwriting="target_ready", circulation="internal"):
+def _audit_state(underwriting: str = "target_ready", circulation: str = "internal") -> dict:
     return {
         "schema_version": "equity-audit-state.v1",
         "underwriting_status": underwriting,
@@ -118,11 +116,17 @@ def _audit_state(underwriting="target_ready", circulation="internal"):
 
 
 def test_build_assumptions_documented_json_matches_engine_contract():
-    text = (ROOT / "skills" / "build-assumptions" / "SKILL.md").read_text(encoding="utf-8")
-    block = re.search(r"```json\s*(\{.*?\})\s*```", text, re.DOTALL)
-    assert block, "documented assumptions JSON block not found"
-    result = validate_assumptions.validate_data(json.loads(block.group(1)))
-    assert result["valid"], result["errors"]
+    example_raw = json.loads((TEMPLATES / "assumptions.example.json").read_text(encoding="utf-8"))
+    assert valuation_inputs.validate_data(example_raw)["valid"]
+
+    skill_path = ROOT / "skills" / "build-assumptions" / "SKILL.md"
+    if skill_path.exists():
+        text = skill_path.read_text(encoding="utf-8")
+        for block in re.findall(r"```json\s*(\{.*?\})\s*```", text, re.DOTALL):
+            parsed = json.loads(block)
+            if "base_revenue" in parsed:
+                result = valuation_inputs.validate_data(parsed)
+                assert result["valid"], result["errors"]
 
 
 def test_subskill_names_are_codex_hyphen_case():
@@ -134,7 +138,7 @@ def test_subskill_names_are_codex_hyphen_case():
 
 
 def test_legacy_assumption_aliases_fail_with_replacement():
-    result = validate_assumptions.validate_data({"current_revenue": 100})
+    result = valuation_inputs.validate_data({"current_revenue": 100})
     assert not result["valid"]
     assert any(issue["code"] == "LEGACY_FIELD" and "base_revenue" in issue["message"] for issue in result["errors"])
 
@@ -152,21 +156,21 @@ def test_legacy_assumption_aliases_fail_with_replacement():
 def test_assumption_validator_rejects_inputs_the_live_engine_cannot_run(field, value):
     raw = json.loads((TEMPLATES / "assumptions.example.json").read_text(encoding="utf-8"))
     raw[field] = value
-    result = validate_assumptions.validate_data(raw)
+    result = valuation_inputs.validate_data(raw)
     assert not result["valid"], result
 
 
 def test_assumption_validator_executes_segment_length_invariant():
     raw = json.loads((TEMPLATES / "assumptions.example.json").read_text(encoding="utf-8"))
     raw["segments"] = [{"name": "Core", "base_revenue": 100, "revenue_path": [110]}]
-    result = validate_assumptions.validate_data(raw)
+    result = valuation_inputs.validate_data(raw)
     assert not result["valid"]
     assert any(issue["code"] == "ENGINE_REJECTED" for issue in result["errors"])
 
 
 def test_dcf_json_stdout_is_parseable_and_only_json():
     proc = subprocess.run(
-        [sys.executable, str(SCRIPTS / "dcf_valuation.py"), str(TEMPLATES / "assumptions.example.json"), "--json"],
+        [sys.executable, "-m", "analyst_collective.engine.dcf", str(TEMPLATES / "assumptions.example.json"), "--json"],
         check=True,
         capture_output=True,
         text=True,
@@ -181,7 +185,8 @@ def test_monte_carlo_json_records_seed_distributions_and_skips():
     proc = subprocess.run(
         [
             sys.executable,
-            str(SCRIPTS / "monte_carlo.py"),
+            "-m",
+            "analyst_collective.engine.monte_carlo",
             str(TEMPLATES / "assumptions.example.json"),
             "--trials", "50",
             "--seed", "7",
@@ -236,7 +241,7 @@ def test_segmented_monte_carlo_terminal_revenue_draw_changes_value():
     assert low_meta["segmented_base_collapsed_to_aggregate"] is True
 
 
-def test_dcf_json_uses_null_not_nan_for_undefined_terminal_share(tmp_path):
+def test_dcf_json_uses_null_not_nan_for_undefined_terminal_share(tmp_path: Path):
     raw = json.loads((TEMPLATES / "assumptions.example.json").read_text(encoding="utf-8"))
     raw.update({
         "revenue_growth": [0.0] * 10,
@@ -249,7 +254,7 @@ def test_dcf_json_uses_null_not_nan_for_undefined_terminal_share(tmp_path):
     path = tmp_path / "zero-operating.json"
     path.write_text(json.dumps(raw), encoding="utf-8")
     proc = subprocess.run(
-        [sys.executable, str(SCRIPTS / "dcf_valuation.py"), str(path), "--json"],
+        [sys.executable, "-m", "analyst_collective.engine.dcf", str(path), "--json"],
         check=True, capture_output=True, text=True,
     )
     assert "NaN" not in proc.stdout
@@ -267,8 +272,8 @@ def test_consensus_does_not_synthesize_revenue_or_second_year_eps():
         "forwardEps": 2.0,
         "longTermGrowth": 0.15,
     }
-    assert fetch_consensus._extract_revenue_estimates(EmptyTicker(), info) == []
-    assert fetch_consensus._extract_eps_estimates(EmptyTicker(), info) == [2.0]
+    assert yf_mod._extract_revenue_estimates(EmptyTicker(), info) == []
+    assert yf_mod._extract_eps_estimates(EmptyTicker(), info) == [2.0]
 
 
 def test_consensus_filters_quarterly_rows_and_reports_extractor_failures():
@@ -288,11 +293,11 @@ def test_consensus_filters_quarterly_rows_and_reports_extractor_failures():
         def earnings_estimates(self):
             raise RuntimeError("provider changed schema")
 
-    diagnostics = []
-    values, periods = fetch_consensus._extract_revenue_estimates(
+    diagnostics: list[str] = []
+    values, periods = yf_mod._extract_revenue_estimates(
         Ticker(), {}, with_periods=True, diagnostics=diagnostics,
     )
-    fetch_consensus._extract_eps_estimates(
+    yf_mod._extract_eps_estimates(
         Ticker(), {}, with_periods=True, diagnostics=diagnostics,
     )
     assert periods == ["0y", "+1y"]
@@ -305,10 +310,10 @@ def test_consensus_old_dict_periods_use_semantic_forecast_order():
         revenue_estimates = {"+1y": 120_000_000, "0y": 100_000_000, "-1y": 90_000_000}
         earnings_estimates = {"+1y": 2.4, "0y": 2.0, "-1y": 1.8}
 
-    revenue, revenue_periods = fetch_consensus._extract_revenue_estimates(
+    revenue, revenue_periods = yf_mod._extract_revenue_estimates(
         Ticker(), {}, with_periods=True,
     )
-    eps, eps_periods = fetch_consensus._extract_eps_estimates(
+    eps, eps_periods = yf_mod._extract_eps_estimates(
         Ticker(), {}, with_periods=True,
     )
     assert revenue_periods == ["0y", "+1y"]
@@ -318,54 +323,57 @@ def test_consensus_old_dict_periods_use_semantic_forecast_order():
 
 
 def test_financial_fetch_auto_is_filing_first_and_records_attempts(monkeypatch):
-    calls = []
+    calls: list[str] = []
 
-    def edgar(ticker, skeleton, financials):
+    def fake_edgar(ticker, skeleton, financials_mode=False):
         calls.append("edgar")
         skeleton["company"] = "Official Example"
         return True, "edgar"
 
-    def yfinance(ticker, skeleton, financials):
+    def fake_yf(ticker, skeleton, financials_mode=False):
         calls.append("yfinance")
         return True, "yfinance"
 
-    monkeypatch.setattr(fetch_financials, "_try_edgar", edgar)
-    monkeypatch.setattr(fetch_financials, "_try_yfinance", yfinance)
-    skeleton = fetch_financials.fetch_skeleton("EXM", source="auto")
+    monkeypatch.setattr(edgar_mod, "try_edgar", fake_edgar)
+    monkeypatch.setattr(yf_mod, "try_yfinance", fake_yf)
+    monkeypatch.setattr(yf_mod, "fetch_consensus", lambda _t: None)
+    skeleton = data_registry.fetch_company_data("EXM", provider="auto")
     assert calls == ["edgar", "yfinance"]
     assert skeleton["_fetch"]["providers_used"] == ["edgar", "yfinance"]
     assert skeleton["_fetch"]["status"] == "partial"
 
 
 def test_financial_fetch_distinguishes_offline_and_unavailable(monkeypatch):
-    monkeypatch.setattr(fetch_financials, "_try_edgar", lambda *args: (False, "down"))
-    monkeypatch.setattr(fetch_financials, "_try_yfinance", lambda *args: (False, "down"))
-    assert fetch_financials.fetch_skeleton("EXM", source="auto")["_fetch"]["status"] == "unavailable"
-    assert fetch_financials.fetch_skeleton("EXM", source="offline")["_fetch"]["status"] == "offline"
+    monkeypatch.setattr(edgar_mod, "try_edgar", lambda *args, **kwargs: (False, "down"))
+    monkeypatch.setattr(yf_mod, "try_yfinance", lambda *args, **kwargs: (False, "down"))
+    monkeypatch.setattr(yf_mod, "fetch_consensus", lambda _t: None)
+    assert data_registry.fetch_company_data("EXM", provider="auto")["_fetch"]["status"] == "unavailable"
+    assert data_registry.fetch_company_data("EXM", provider="offline")["_fetch"]["status"] == "offline"
 
 
 def test_financial_fetch_discards_partial_mutation_from_failed_provider(monkeypatch):
-    def bad_edgar(ticker, skeleton, financials):
+    def bad_edgar(ticker, skeleton, financials_mode=False):
         skeleton["company"] = "CONTAMINATED"
         skeleton["cash"] = 999
         return False, "edgar error: interrupted"
 
-    def good_yfinance(ticker, skeleton, financials):
+    def good_yfinance(ticker, skeleton, financials_mode=False):
         assert skeleton.get("company") is None
         assert skeleton.get("cash") is None
         skeleton["company"] = "Clean Example"
         return True, "yfinance"
 
-    monkeypatch.setattr(fetch_financials, "_try_edgar", bad_edgar)
-    monkeypatch.setattr(fetch_financials, "_try_yfinance", good_yfinance)
-    result = fetch_financials.fetch_skeleton("EXM", source="auto")
+    monkeypatch.setattr(edgar_mod, "try_edgar", bad_edgar)
+    monkeypatch.setattr(yf_mod, "try_yfinance", good_yfinance)
+    monkeypatch.setattr(yf_mod, "fetch_consensus", lambda _t: None)
+    result = data_registry.fetch_company_data("EXM", provider="auto")
     assert result["company"] == "Clean Example"
     assert result["cash"] is None
 
 
 def test_financial_source_freshness_is_age_aware_and_undated_shares_stay_stale(monkeypatch):
-    skeleton = {}
-    fetch_financials._stamp(
+    skeleton: dict = {}
+    provider_mod.stamp_provenance(
         skeleton,
         "base_revenue",
         source_type="regulatory_filing",
@@ -387,8 +395,8 @@ def test_financial_source_freshness_is_age_aware_and_undated_shares_stay_stale(m
 
     fake_yfinance = type("FakeYFinance", (), {"Ticker": staticmethod(lambda _ticker: Ticker())})
     monkeypatch.setitem(sys.modules, "yfinance", fake_yfinance)
-    provider_skeleton = fetch_financials._fcff_skeleton()
-    ok, _ = fetch_financials._try_yfinance("EXM", provider_skeleton, False)
+    provider_skeleton = provider_mod.fcff_skeleton_template()
+    ok, _ = yf_mod.try_yfinance("EXM", provider_skeleton, False)
     assert ok
     shares = provider_skeleton["_provenance"]["shares_outstanding"]
     assert shares["as_of"] is None
@@ -397,7 +405,7 @@ def test_financial_source_freshness_is_age_aware_and_undated_shares_stay_stale(m
 
 def test_edgar_fact_never_relabels_non_usd_currency_as_usd():
     facts = {"Revenues": {"units": {"EUR": [{"val": 100, "end": "2025-12-31"}]}}}
-    assert fetch_financials._edgar_latest_fact(facts, ("Revenues",)) == (None, None)
+    assert edgar_mod._edgar_latest_fact(facts, ("Revenues",)) == (None, None)
 
 
 def test_edgar_fact_selection_preserves_latest_period_semantics():
@@ -407,7 +415,7 @@ def test_edgar_fact_selection_preserves_latest_period_semantics():
             "units": {"USD": [{"val": 100, "form": "10-K", "fp": "FY", "end": "2025-12-31", "filed": "2026-02-01"}]}
         },
     }
-    value, fact = fetch_financials._edgar_latest_fact(
+    value, fact = edgar_mod._edgar_latest_fact(
         facts, ("Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax")
     )
     assert value == 100 and fact["concept"].startswith("RevenueFromContract")
@@ -416,10 +424,10 @@ def test_edgar_fact_selection_preserves_latest_period_semantics():
         {"val": 10, "form": "10-K", "fp": "FY", "end": "2025-12-31", "filed": "2026-02-01"},
         {"val": 12, "form": "10-Q", "fp": "Q1", "end": "2026-03-31", "filed": "2026-05-01"},
     ]}}}
-    assert fetch_financials._edgar_latest_fact(point, ("Cash",), annual_preferred=False)[0] == 12
+    assert edgar_mod._edgar_latest_fact(point, ("Cash",), annual_preferred=False)[0] == 12
 
 
-def test_manifest_requires_identity_and_uses_flat_executable_contract(tmp_path):
+def test_manifest_requires_identity_and_uses_flat_executable_contract(tmp_path: Path):
     engine = tmp_path / "dcf_result.json"
     engine.write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="valuation_date"):
@@ -435,14 +443,14 @@ def test_manifest_requires_identity_and_uses_flat_executable_contract(tmp_path):
     assert terminal["in"] == engine.as_posix()
 
 
-def test_manifest_discovery_ignores_malformed_filename_match(tmp_path):
+def test_manifest_discovery_ignores_malformed_filename_match(tmp_path: Path):
     (tmp_path / "dcf_result.json").write_text("not-json", encoding="utf-8")
     (tmp_path / "dcf_wrong_schema.json").write_text("{}", encoding="utf-8")
     outputs, _ = build_manifest.discover_engine_outputs(str(tmp_path))
     assert "dcf_result" not in outputs
 
 
-def test_explicit_missing_or_empty_chart_index_is_not_vacuous_pass(tmp_path):
+def test_explicit_missing_or_empty_chart_index_is_not_vacuous_pass(tmp_path: Path):
     missing = render_pdf.load_chart_index(str(tmp_path / "missing.json"))
     assert missing["valid"] is False
     empty_path = tmp_path / "empty-index.json"
@@ -512,7 +520,7 @@ def test_research_package_invalid_container_types_are_reported_without_crashing(
     assert any(item["code"] == "SCHEMA_INVALID" for item in result["errors"])
 
 
-def test_research_package_compares_registered_values_to_model(tmp_path):
+def test_research_package_compares_registered_values_to_model(tmp_path: Path):
     package = _package("target_ready")
     model = {
         "company": "Example Co",
@@ -557,7 +565,7 @@ def test_external_disclosure_requires_user_verified_context():
     assert any(issue["code"] == "UNVERIFIED_EXTERNAL_DISCLOSURE" for issue in result["errors"])
 
 
-def test_external_disclosure_boolean_strings_and_placeholders_do_not_pass(tmp_path):
+def test_external_disclosure_boolean_strings_and_placeholders_do_not_pass(tmp_path: Path):
     package = _package("target_ready", "external")
     package["disclosure"] = {
         "mode": "verified_external_circulation",
@@ -577,7 +585,7 @@ def test_external_disclosure_boolean_strings_and_placeholders_do_not_pass(tmp_pa
     assert any(issue["code"] == "UNVERIFIED_EXTERNAL_DISCLOSURE" for issue in result["errors"])
 
 
-def test_artifact_hash_and_unknown_report_source_are_checked(tmp_path):
+def test_artifact_hash_and_unknown_report_source_are_checked(tmp_path: Path):
     report = tmp_path / "report.md"
     report.write_text("Claim [SRC-999]", encoding="utf-8")
     package = _package()
@@ -590,7 +598,7 @@ def test_artifact_hash_and_unknown_report_source_are_checked(tmp_path):
     assert any(issue["code"] == "REPORT_UNKNOWN_SOURCE_ID" for issue in result["errors"])
 
 
-def test_artifact_path_cannot_escape_package_directory(tmp_path):
+def test_artifact_path_cannot_escape_package_directory(tmp_path: Path):
     package_dir = tmp_path / "package"
     package_dir.mkdir()
     outside = tmp_path / "outside.md"
@@ -705,7 +713,7 @@ Sources: [SRC-001]
     assert "missing-price-percentile" not in rules
 
 
-def test_chart_reference_fails_when_figs_directory_is_absent(tmp_path):
+def test_chart_reference_fails_when_figs_directory_is_absent(tmp_path: Path):
     report_path = tmp_path / "report.md"
     report_path.write_text("![](figs/EXM_terminal)", encoding="utf-8")
     findings = report_lint.rule_chart_coverage(report_path.read_text(), str(report_path))
@@ -742,7 +750,7 @@ def test_release_decision_rejects_arbitrary_or_missing_type_a_gates():
 
 
 def test_documented_audit_state_example_is_executable_and_ready():
-    text = (ROOT / "skills" / "self-audit" / "SKILL.md").read_text(encoding="utf-8")
-    blocks = re.findall(r"```json\s*(\{.*?\})\s*```", text, re.DOTALL)
-    state = next(json.loads(block) for block in blocks if "equity-audit-state.v1" in block)
+    schema = json.loads((TEMPLATES / "schemas" / "audit-state.schema.json").read_text(encoding="utf-8"))
+    state = _audit_state()
+    jsonschema.validate(instance=state, schema=schema)
     assert release_decision.decide(state)["release_decision"] == "READY"

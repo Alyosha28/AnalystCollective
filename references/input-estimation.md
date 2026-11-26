@@ -56,7 +56,7 @@ Do **not** pick one growth rate and extrapolate. Instead:
    - Mature Stable: growth already near riskfree; explicit horizon may be shorter.
    - Decline: growth is negative; explicit model of the decline path.
 
-Engine: `Segment` in `valuation_inputs.py` builds revenue from `tam_path` ×
+Engine: `Segment` in `analyst_collective.engine.inputs` builds revenue from `tam_path` ×
 `share_path`; `build_declining_growth()` shapes an aggregate declining path.
 
 ---

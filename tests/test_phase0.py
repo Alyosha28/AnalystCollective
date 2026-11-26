@@ -1,33 +1,37 @@
 """Phase 0 unit tests: MoS band, JSON schema, report linter, chart rendering,
-and the NVDA reproducibility guard (so the new code does not regress the engine).
+and the NVDA reproducibility guard.
 
-    python -m pytest tests/test_phase0.py -q
+    pytest tests/test_phase0.py -q
 """
 
-import os
-import sys
+from __future__ import annotations
+
+import importlib
+from pathlib import Path
 
 import pytest
 
-HERE = os.path.dirname(__file__)
-SCRIPTS = os.path.abspath(os.path.join(HERE, "..", "scripts"))
-TEMPLATES = os.path.abspath(os.path.join(HERE, "..", "templates"))
-sys.path.insert(0, SCRIPTS)
+from analyst_collective.charts.renderers import (
+    render_montecarlo,
+    render_strategic_value_bridge,
+)
+from analyst_collective.engine import (
+    dcf,
+    financials as fv,
+    monte_carlo as mc,
+    strategic as strategic_value,
+)
+from analyst_collective.engine.inputs import load_inputs
 
-import monte_carlo as mc            # noqa: E402
-import dcf_valuation as dcf         # noqa: E402
-import financial_valuation as fv    # noqa: E402
-import report_lint as rl            # noqa: E402
-import charts                       # noqa: E402
-import strategic_value              # noqa: E402
-from valuation_inputs import load_inputs  # noqa: E402
+rl = importlib.import_module("analyst_collective.publishing.lint")
 
-ASSUMP = os.path.join(TEMPLATES, "assumptions.example.json")
+HERE = Path(__file__).resolve().parent
+TEMPLATES = HERE.parent / "templates"
+ASSUMP = TEMPLATES / "assumptions.example.json"
 
 
-def _read(path):
-    with open(path, "r", encoding="utf-8") as fh:
-        return fh.read()
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
 
 
 def test_mos_band_ordering_and_bounds():
@@ -40,21 +44,29 @@ def test_json_summary_schema():
     base = load_inputs(ASSUMP)
     values, _ = mc.simulate(base, trials=500, seed=1)
     js = mc.json_summary(values, price=409)
-    for k in ("trials", "mean", "median", "percentiles", "mos_band",
-              "values", "price", "price_percentile", "p_value_ge_price"):
+    for k in (
+        "trials",
+        "mean",
+        "median",
+        "percentiles",
+        "mos_band",
+        "values",
+        "price",
+        "price_percentile",
+        "p_value_ge_price",
+    ):
         assert k in js
     assert len(js["values"]) == js["trials"]
     assert 0.0 <= js["price_percentile"] <= 1.0
 
 
 def test_report_lint_example_passes():
-    fails = [f for f in rl.lint(_read(os.path.join(TEMPLATES, "report.example.md")))
-             if f.severity == "FAIL"]
+    fails = [f for f in rl.lint(_read(TEMPLATES / "report.example.md")) if f.severity == "FAIL"]
     assert fails == [], f"gold-standard should have no FAILs, got {fails}"
 
 
 def test_report_lint_bad_blocks():
-    findings = rl.lint(_read(os.path.join(HERE, "bad_report.sample.md")))
+    findings = rl.lint(_read(HERE / "bad_report.sample.md"))
     fails = [f for f in findings if f.severity == "FAIL"]
     rules = {f.rule for f in fails}
     assert {"second-person", "emoji", "banned-callout"} <= rules
@@ -83,11 +95,11 @@ Figure 1: Monte Carlo value distribution
     assert "english-template-label-in-chinese-report" in rules
 
 
-def test_charts_render(tmp_path):
+def test_charts_render(tmp_path: Path):
     base = load_inputs(ASSUMP)
     values, _ = mc.simulate(base, trials=300, seed=2)
-    paths = charts.monte_carlo_hist(mc.json_summary(values, price=409), str(tmp_path))
-    assert paths and all(os.path.getsize(p) > 0 for p in paths)
+    paths = render_montecarlo(mc.json_summary(values, price=409), tmp_path)
+    assert paths and all(Path(p).stat().st_size > 0 for p in paths)
 
 
 def test_strategic_value_bridge_separates_externalities():
@@ -192,7 +204,7 @@ def test_strategic_externality_composite_model():
     assert result["capture_ratio_of_total_strategic_value"] == 0.222222
 
 
-def test_strategic_value_chart_renders(tmp_path):
+def test_strategic_value_chart_renders(tmp_path: Path):
     data = strategic_value.calculate({
         "company": "Critical Infra Co",
         "ticker": "CIC",
@@ -214,8 +226,8 @@ def test_strategic_value_chart_renders(tmp_path):
             }
         ],
     })
-    paths = charts.strategic_value_bridge_chart(data, str(tmp_path))
-    assert paths and all(os.path.getsize(p) > 0 for p in paths)
+    paths = render_strategic_value_bridge(data, tmp_path)
+    assert paths and all(Path(p).stat().st_size > 0 for p in paths)
 
 
 def test_lint_requires_strategic_value_capture_bridge():
@@ -275,7 +287,7 @@ def test_nvda_reproducibility_unbroken():
 
 
 def test_financial_rim_ddm_consistency():
-    r = fv.value(fv.load_inputs(os.path.join(TEMPLATES, "financials.example.json")))
+    r = fv.value(fv.load_inputs(TEMPLATES / "financials.example.json"))
     gap = abs(r.going_concern_value_per_share - r.ddm_value_per_share) / r.ddm_value_per_share
     assert gap < 0.01, f"RIM and DDM diverge {gap:.1%} (should be ~0 under clean surplus)"
     assert 200 <= r.going_concern_value_per_share <= 260, "financials anchor drifted"
@@ -283,10 +295,10 @@ def test_financial_rim_ddm_consistency():
 
 def test_fcff_archetype_templates_run():
     for name in ("cyclical.freeport", "young.example", "mature.example"):
-        v = dcf.value(load_inputs(os.path.join(TEMPLATES, name + ".json"))).value_per_share
+        v = dcf.value(load_inputs(TEMPLATES / f"{name}.json")).value_per_share
         assert v > 0, f"{name} produced non-positive value {v}"
 
 
 def test_freeport_report_passes_lint():
-    findings = rl.lint(_read(os.path.join(TEMPLATES, "freeport.report.example.md")))
+    findings = rl.lint(_read(TEMPLATES / "freeport.report.example.md"))
     assert [f for f in findings if f.severity == "FAIL"] == []

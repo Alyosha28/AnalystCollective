@@ -100,14 +100,15 @@ capitalize spot prices forever.
 ## 4. Use the deterministic bridge
 
 Create a JSON input matching
-`templates/schemas/strategic_value.schema.json`, then run:
+`templates/schemas/strategic_value.schema.json`, then run via the `ac` CLI:
 
 ```bash
-python scripts/strategic_value.py data/TICKER/TICKER_strategic_value_input.json \
-  --out data/TICKER/TICKER_strategic_value.json
-python scripts/charts.py --kind strategic_value_bridge \
-  --in data/TICKER/TICKER_strategic_value.json --out figs/TICKER --ticker TICKER
+ac run <TICKER> --price <PRICE> --strategic coverage/<TICKER>/data/strategic_value_input.json
+ac charts <TICKER>
 ```
+
+(Direct Python module API: `analyst_collective.engine.strategic.load_and_calculate` and
+`analyst_collective.charts.render_single("strategic_value_bridge", ...)`.)
 
 The output contains:
 
@@ -161,4 +162,4 @@ Before publishing a report with strategic claims:
 - [ ] Any per-share externality number is backed by a separate avoided-cost,
       replacement-cost, or shadow-price model; otherwise it is unquantified.
 - [ ] The strategic obligation case is as concrete as the strategic upside case.
-- [ ] `scripts/report_lint.py REPORT --strict` passes.
+- [ ] `ac render <TICKER>` (strict lint) passes.

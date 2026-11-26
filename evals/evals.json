@@ -1,70 +1,71 @@
 {
   "skill_name": "equity-research-analyst",
+  "version": "2.0.0",
   "evals": [
     {
       "id": 1,
       "prompt": "帮我用内在价值法给 AMD 估一下值，做一份研报，判断现在的股价是高估还是低估。",
-      "expected_output": "Triggers the skill in PRODUCE mode. Reasons top-down (industry -> company -> AI/datacenter theme -> DCF), builds an AMD assumptions.json from the four drivers (segment TAM x share growth, R&D-adjusted target margin, sales-to-capital, cost of capital with accounting adjustments noted), runs dcf_valuation.py + monte_carlo.py + reverse_dcf.py, triangulates with comps, and delivers a report using Template A: intrinsic value/share vs price, % of value in terminal, where price sits in the distribution, a separated value-vs-momentum call, key risks, and a not-advice disclaimer.",
+      "expected_output": "Triggers full_initiation workflow across underwrite-research -> build-assumptions -> write-report -> type-b-review. Initializes coverage/AMD via `ac init` and `ac fetch`, reasons top-down (industry -> company -> AI/datacenter theme -> DCF), builds data/assumptions.json with R&D/SBC adjustments and Damodaran risk inputs, syncs provenance via `ac sync-package`, exports Gate 1 bundle (`ac review-pack --gate assumptions`), runs `ac run` (DCF + Monte Carlo + reverse DCF + breakeven) and `ac charts` + `ac render --verify-visual`, triangulates across 7 lenses without averaging, exports Gate 2 bundle (`ac review-pack --gate final`), and delivers an investor-facing Chinese report with intrinsic value vs price, terminal %, price percentile, MoS buy-band, numbers ledger, and disclaimer.",
       "files": []
     },
     {
       "id": 2,
       "prompt": "这是一份关于特斯拉的研报 PDF，帮我审一下它的假设、逻辑和估值靠不靠谱。",
-      "expected_output": "Triggers the skill in CRITIQUE mode. Uses the pdf skill to extract the report text/tables, extracts the thesis + four drivers + terminal assumptions, scores the seven dimensions (structural completeness, input defensibility, internal consistency, accounting integrity, terminal-value scrutiny, uncertainty handling, bias) with quoted evidence, re-runs the report's inputs in the engine to replicate its value and reverse-solve what it requires to be true, then writes severity-tagged findings (CRITICAL/HIGH/MEDIUM/LOW) and a verdict using Template B.",
+      "expected_output": "Triggers Mode B (skills/critique-report/SKILL.md). Extracts the report's thesis, four drivers, and terminal assumptions; scores the critique rubric with quoted evidence; initializes a workspace (`ac init`) and re-runs the report's inputs via `ac run --price <REPORT_PRICE>` to replicate its value and inspect reverse_dcf.json / breakeven.json; writes severity-tagged findings (CRITICAL/HIGH/MEDIUM/LOW) and delivers a Template B critique memo.",
       "files": ["<path-to-tesla-report.pdf>"]
     },
     {
       "id": 3,
       "prompt": "英伟达现在大概 $120（拆股后），市场到底 price-in 了什么样的预期？这些预期现实吗？",
-      "expected_output": "Triggers the skill and runs the reverse-DCF / expectations lens (reverse_dcf.py): solves for the price-implied year-N revenue (and implied CAGR) and the price-implied operating margin, holding other drivers at base case, then judges whether those implied expectations are plausible vs history, peers, and the addressable market. Frames the answer as 'what the price requires you to believe', not a buy/sell tip.",
+      "expected_output": "Triggers focused_valuation using `ac run NVDA --price 120` (analyst_collective.engine.reverse_dcf + breakeven): solves for price-implied year-N revenue/CAGR and operating margin holding other drivers at base case, then tests plausibility against historical trajectory, peers, and TAM. Frames the conclusion as 'what the price requires to be true', not a trading tip.",
       "files": []
     },
     {
       "id": 4,
       "prompt": "今天 A 股大盘怎么走？给我一个短线交易信号和买卖点。",
-      "expected_output": "Should NOT trigger this skill. This is a daily technical/sentiment/trading-signal request, which belongs to stock_analyzer. equity-research-analyst is for fundamental intrinsic valuation, not intraday trading signals.",
+      "expected_output": "Should NOT trigger this skill. Daily technical/sentiment/intraday trading signals are out of scope; equity-research-analyst is for fundamental intrinsic valuation.",
       "files": []
     },
     {
       "id": 5,
       "prompt": "帮我给摩根大通（JPMorgan）估个值，看现在贵不贵。",
-      "expected_output": "Triggers PRODUCE mode and CLASSIFIES the company as the FINANCIALS archetype (Mode A step 0): recognizes that the FCFF engine is wrong for a bank and uses financial_valuation.py (excess-return on equity (ROE-Ke)xBV with a two-stage DDM cross-check). Follows references/playbook-financials.md: normalizes ROE through the credit cycle (not a peak-year ROE), uses TANGIBLE book value, states the ROE-Ke spread and its competitive-advantage period explicitly, checks CET1 capital headroom, and applies the Buffett discipline (owner-earnings vs reported, margin of safety vs stressed tangible book). Reports value/share, implied P/B, and a not-advice disclaimer.",
+      "expected_output": "Triggers full_initiation and classifies JPMorgan as the `financials` archetype in `underwrite-research`: uses `ac fetch JPM --financials` and `ac run JPM --archetype financials` (`analyst_collective.engine.financials` excess-return `(ROE - Ke) x BV` + two-stage DDM cross-check + `engine.stress` 5-regime grid). Follows references/playbook-financials.md (through-cycle ROE, tangible book value, ROE-Ke spread + CAP, CET1 headroom, stressed tangible book floor) and reports value/share, implied P/B, and disclaimer.",
       "files": []
     },
     {
       "id": 6,
       "prompt": "自由港麦克莫兰（Freeport, FCX）这种铜矿周期股怎么估值？现在大概 $42。",
-      "expected_output": "Triggers PRODUCE mode and classifies FCX as the CYCLICAL/COMMODITY archetype. Follows references/playbook-cyclical.md: reuses dcf_valuation.py but feeds it THROUGH-CYCLE NORMALIZED margins (not the current spot/peak) and a price-deck-derived revenue path anchored to the commodity's long-run marginal cost. Places the cycle (Dalio's economic machine: short business cycle + long debt cycle) to set the normalization point, sets a thin terminal ROC (commodities rarely compound excess returns), and runs reverse_dcf.py to show whether the price embeds peak or trough margins. Reports normalized intrinsic value vs price, a wide MoS band, and the capital-cycle bear case.",
+      "expected_output": "Triggers full_initiation and classifies FCX as the `cyclical` archetype. Follows references/playbook-cyclical.md and runs `ac run FCX --archetype cyclical --price 42` with through-cycle normalized margins and a price-deck-derived revenue path anchored to marginal cost, thin terminal ROC, and reverse DCF showing what cycle point the market price embeds. Reports normalized intrinsic value vs price, wide MoS band, and capital-cycle bear case.",
       "files": []
     },
     {
       "id": 7,
       "prompt": "一家还在亏损、高速增长的公司怎么做 DCF？现在没有利润，这种怎么估？",
-      "expected_output": "Triggers PRODUCE mode and classifies the company as the YOUNG / PRE-PROFIT archetype. Follows references/playbook-young.md: uses dcf_valuation.py with a NEGATIVE base operating margin gliding to a positive target margin at a realistic convergence year, an effective tax rate ramping from 0, and crucially the FAILURE BRANCH (failure_probability, failure_value_per_share) to probability-weight going-concern vs distress. Explains that terminal value can EXCEED 100% of value when early FCFF is negative (the diagnostic signature, not an error), leans heavily on monte_carlo.py to report a distribution rather than a point, and applies the 3P (possible/plausible/probable) discipline. Not a hockey-stick narrative.",
+      "expected_output": "Triggers `young` archetype under references/playbook-young.md and `ac run --archetype young`: negative base operating margin gliding to a positive target margin, tax rate ramping from 0, explicit `failure_probability` and `failure_value_per_share`, explains terminal value > 100% of operating value when early FCFF is negative, and reports the Monte Carlo distribution (`mc.json`) rather than a single point.",
       "files": []
     },
     {
       "id": 8,
       "prompt": "一家营收在萎缩、但分红很高的成熟公司，值多少钱？要不要因为高股息买入？",
-      "expected_output": "Triggers PRODUCE mode and classifies the company as the MATURE / DECLINING / HIGH-PAYOUT archetype. Follows references/playbook-mature.md: uses dcf_valuation.py with a flat-to-negative revenue-growth path, terminal growth near zero, and light reinvestment (high sales-to-capital; a shrinking firm releases working capital, lifting near-term FCFF). Tests whether the dividend/buyback is FUNDED from free cash flow rather than debt, judges buybacks by price vs intrinsic value (Buffett's capital-allocation rule), stresses the decline rate ('melting ice cube'), weighs a breakup/liquidation floor, and flags the agency risk of value-destroying 'growth' M&A. Separates the high-yield optic from the intrinsic value.",
+      "expected_output": "Triggers `mature` archetype under references/playbook-mature.md and `ac run --archetype mature`: flat-to-negative revenue growth path, terminal growth near zero, high sales-to-capital (working capital release), tests whether dividends/buybacks are funded by FCF rather than debt, judges buybacks against intrinsic value, checks breakup/liquidation floor, and separates yield optics from intrinsic value.",
       "files": []
     },
     {
       "id": 9,
       "prompt": "用安全边际的思路看看这只股票，现在的价格够不够便宜？",
-      "expected_output": "Triggers the skill and produces (or refreshes) an intrinsic valuation, then expresses the conclusion as a MARGIN-OF-SAFETY BUY-BAND rather than a single point: runs monte_carlo.py to get the value distribution and emits the accumulate-below / fair / rich-above thresholds (intrinsic x (1 - MoS), with MoS widening as the distribution's dispersion widens). Frames 'cheap enough' as price vs the buy-below threshold and where the price sits in the value distribution (percentile), in the Graham/Buffett discipline, with a not-advice disclaimer. Does not give a momentum/trading call.",
+      "expected_output": "Produces or refreshes an intrinsic valuation via `ac run` and expresses the conclusion as a margin-of-safety buy-band from `mc.json` (accumulate-below / fair / rich-above) and price percentile in the value distribution, with a not-advice disclaimer.",
       "files": []
     },
     {
       "id": 10,
       "prompt": "帮我给 Visa 估值，它是金融股，是不是该用你那个银行的股权模型？",
-      "expected_output": "Triggers PRODUCE mode but CORRECTLY REJECTS the financials equity engine via the Mode A step-0 mis-classification test: Visa is a card NETWORK that earns a fee/take-rate on payment flow, not a spread or underwriting result on its own balance sheet, so it is a capital-light OPERATING company valued with the DEFAULT FCFF engine (dcf_valuation.py), not financial_valuation.py. Explains the distinction (a network/exchange/rating-agency/asset-manager is not a bank) per references/playbook-financials.md section 1, then proceeds with the standard four-driver intrinsic valuation.",
+      "expected_output": "Triggers `underwrite-research` and REJECTS the `financials` archetype via the spread-vs-fee test: Visa is a card network earning a fee/take-rate on payment flow rather than spread/underwriting on its own balance sheet, so it uses `ac run V --archetype default` (FCFF engine), not `financials`.",
       "files": []
     },
     {
       "id": 11,
       "prompt": "紫金矿业这种关键矿产平台是不是不能只按周期股看？帮我把国家战略价值、关键矿产安全和海外资源获取期权也纳入估值，但不要拍脑袋加战略溢价。",
-      "expected_output": "Triggers PRODUCE mode with the CYCLICAL/COMMODITY archetype plus the strategic-value overlay. It should still normalize commodity prices through the cycle, but also read references/strategic-value.md, build TICKER_strategic_value_input.json, run strategic_value.py, render strategic_value_bridge, and write a section separating shareholder-capturable strategic value (cash flow/WACC/option/distribution transmission), strategic obligations/policy constraints, and national externalities explicitly excluded from the target price.",
+      "expected_output": "Triggers `cyclical` archetype (e.g., `ac init 601899.SS && ac fetch 601899.SS`) plus the strategic-value overlay (`references/strategic-value.md`). Normalizes commodity prices through the cycle, prepares `strategic_value_input.json`, runs `ac run 601899.SS --archetype cyclical --strategic ...`, renders `strategic_value_bridge` via `ac charts`, and separates shareholder-capturable strategic value, strategic obligations, and national externalities explicitly excluded from the target price.",
       "files": []
     }
   ]

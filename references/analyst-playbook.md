@@ -103,7 +103,7 @@ price requires; market avg > 10). Then **test realism** vs history & peers. Edge
 **Borrow:** **always run a reverse DCF alongside the forward DCF** — "what does today's
 price imply, and is that plausible?" Encode the **implied-forecast-period** and the
 **variant-perception** statement (the one thing you must out-predict the market on) as
-standard outputs. Engine: `reverse_dcf.py`. *Blind spot:* still needs a defensible
+standard outputs. Engine: `ac run --price <PRICE>` (`analyst_collective.engine.reverse_dcf`). *Blind spot:* still needs a defensible
 WACC/structure; sensitive to terminal assumptions.
 
 ## 6. Bear / skeptic case — structured risk + monitorable signals
@@ -181,9 +181,9 @@ easy to over-assume; current ROIC can be cyclically inflated.
    *bottom-up* units × ASP **capped by a supply/capacity ceiling**. Take the binding one;
    the gap is information.
 3. **Forward DCF with Monte Carlo**, not a point — report the value *distribution* and
-   where price sits in it. (`dcf_valuation.py`, `monte_carlo.py`)
+   where price sits in it. (`ac run` -> `dcf.json`, `mc.json`)
 4. **Reverse DCF always** — implied growth/margin/**forecast period**; test vs history &
-   peers; state the **variant perception**. (`reverse_dcf.py`)
+   peers; state the **variant perception**. (`reverse_dcf.json`)
 5. **Durability block** — ROIC–WACC spread, explicit **CAP**, **RONIC fade**; decompose
    the moat into named, testable parts. This underwrites terminal value.
 6. **Structured bear checklist with leading indicators** — concentration, substitution,
@@ -195,7 +195,7 @@ easy to over-assume; current ROIC can be cyclically inflated.
    of *all* credible players in the TAM; if the total exceeds a plausible market, the
    individual stories are collectively delusional.
 9. **3P gate** (possible / plausible / **probable**) + a plain-language **"what has to be
-   true"** breakeven statement with the odds. (`breakeven.py`)
+   true"** breakeven statement with the odds. (`breakeven.json`)
 10. **Triangulation output** — state where lenses agree vs disagree; the dispute locus
     (near-term vs terminal) defines where the real bet, and the diligence, should concentrate.
 

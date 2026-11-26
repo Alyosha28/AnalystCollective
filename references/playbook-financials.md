@@ -2,7 +2,7 @@
 
 How to value a business whose **balance sheet is the product**. The FCFF engine is
 not just imprecise here — it is *wrong* — so this archetype has its own engine,
-`scripts/financial_valuation.py`. Embeds the one school that genuinely owns this
+`ac run --archetype financials` (`analyst_collective.engine.financials` + `stress`). Embeds the one school that genuinely owns this
 ground: **Buffett/Graham on banks and insurance float**.
 
 > Uniform skeleton (shared by every archetype playbook): identify → why the default
@@ -49,16 +49,14 @@ spine, with a Dividend Discount Model as the consistency check.
 The value above book is **PV of the ROE−Ke spread over the CAP** — make that sentence
 the thesis, not a P/E.
 
-## 4. Engine mapping → `financial_valuation.py`
+## 4. Engine mapping → `ac run --archetype financials` (`analyst_collective.engine.financials`)
 Residual income: `EquityValue = BV0 + Σ PV((ROE_t − Ke_t)·BV_{t-1}) + PV(terminal RI)`,
 with clean-surplus book growth `BV_t = BV_{t-1} + NI_t·(1 − payout)`. The script also
 prints a **two-stage DDM cross-check on the same path** — under clean surplus the two
 must agree, so a gap is an input/coding error, not a view.
 
 ```bash
-cd scripts
-python financial_valuation.py ../templates/financials.example.json          # value/share, implied P/B, terminal share
-python financial_valuation.py ../templates/financials.example.json --json    # for charts.py / programmatic use
+ac run <TICKER> --archetype financials --assumptions templates/financials.example.json
 ```
 Key inputs (see `templates/financials.example.json`): `book_value_equity` (use
 **tangible** common equity), `base_roe`/`target_roe` (**through-cycle**, not peak),
@@ -133,7 +131,7 @@ Each vector paired with the metric that **cracks first**:
 
 ## 10. Stress Testing and Margin of Safety
 
-The standard Monte Carlo (`monte_carlo.py`) samples value drivers as if they
+The standard Monte Carlo (`analyst_collective.engine.monte_carlo`) samples value drivers as if they
 were independent — fine for an industrial company's revenue growth, margins, and
 sales-to-capital. For financials that assumption is **wrong**. A bank's drivers
 are **regime-dependent**: the same macro environment cannot simultaneously
@@ -160,12 +158,10 @@ internally-consistent scenarios** that span the economically-meaningful outcome
 space. Each scenario is a coherent macro regime — rates, credit, and risk premia
 move together in the direction that regime implies.
 
-Engine: `scripts/financial_stress.py`
+Engine: `ac run --archetype financials` (`analyst_collective.engine.stress`, automatically writes `stress.json`)
 
 ```bash
-cd scripts
-python financial_stress.py ../templates/financials.example.json
-python financial_stress.py ../templates/financials.example.json --output stress.json
+ac run <TICKER> --archetype financials --assumptions templates/financials.example.json
 ```
 
 The script defines five scenarios (hardcoded in `SCENARIO_SPECS`; tune for the
@@ -225,7 +221,7 @@ excluded from the weighted distribution. The warning reads:
 5. MoS = `clamp(K × dispersion, 10%, 50%)` with `K = 0.35` (narrower than the
    Monte Carlo `K = 0.5` because a small scenario set overstates true spread).
 6. Output the **buy-below / fair / rich-above** band, compatible with
-   `charts.py` (`scenarios` and `football` chart kinds).
+   `ac charts` (`scenarios` and `football` chart kinds).
 
 ### Combining with the tangible-book floor
 
@@ -251,7 +247,7 @@ regimes." The tangible-book floor (section 6, item 5; section 7, item 4) answers
 - [ ] The probability weights sum to 100% (Base 50% + Optimistic 15% +
       Pessimistic 15% + Credit Crunch 10% + Rate Shock 10%).
 
-> Worked template: `templates/financials.example.json` → `financial_valuation.py`.
-> Stress engine: `scripts/financial_stress.py` → `financial_valuation.py` (per scenario).
+> Worked template: `templates/financials.example.json` → `ac run --archetype financials`.
+> Stress engine: `analyst_collective.engine.stress` → `financials.value()` (per scenario).
 > Classifier & other archetypes: `SKILL.md` (Mode A step 2). Voice & numbers ledger:
 > `references/report-voice.md`.

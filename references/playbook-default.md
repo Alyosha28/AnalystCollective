@@ -4,7 +4,7 @@ How to value a mature company with an **enduring competitive advantage** — a m
 protects returns above the cost of capital for the long run: branded consumer staples,
 software platforms with switching costs, data-network businesses, regulated utilities
 with allowed returns, industrial franchises with installed-base lock-in, healthcare
-compounders with IP portfolios. The `scripts/dcf_valuation.py` engine was built for this
+compounders with IP portfolios. The `ac run` FCFF engine (`analyst_collective.engine.dcf`) was built for this
 case; the discipline is not in adapting the model but in **estimating the four drivers
 honestly** and **defending the terminal excess return that the model rewards so heavily**.
 Embeds the school that owns intrinsic valuation: **Aswath Damodaran on the story-to-
@@ -96,16 +96,14 @@ brand / network effects / scale-cost / regulatory / IP] — supports returns abo
 of capital for the long run, and the current price embeds [optimism / realism /
 pessimism] about the durability of that moat.*
 
-## 4. Engine mapping → `dcf_valuation.py`
+## 4. Engine mapping → `ac run --archetype default` (`analyst_collective.engine.dcf`)
 
 The FCFF engine accepts exactly the four drivers plus terminal assumptions. Feed it
 **adjusted** numbers (R&D capitalized, leases capitalized, SBC expensed — see §5). The
 discipline is in the JSON:
 
 ```bash
-cd scripts
-python dcf_valuation.py ../templates/default.microsoft.json          # value/share, terminal share
-python dcf_valuation.py ../templates/default.microsoft.json --json    # for charts.py / programmatic use
+ac run <TICKER> --archetype default --assumptions templates/assumptions.example.json --price <PRICE>
 ```
 
 Mapping for a compounder name (see `templates/default.microsoft.json`):
@@ -149,7 +147,7 @@ valuation is a terminal-value punt, not a forecast. If terminal value is below 4
 near-term growth is doing the lifting and the terminal assumption may be too conservative
 or the growth period too long.
 
-**Reverse-DCF cross-check (mandatory).** Run `reverse_dcf.py` on the same name and ask
+**Reverse-DCF cross-check (mandatory).** Inspect `reverse_dcf.json` from `ac run --price <PRICE>` (`analyst_collective.engine.reverse_dcf`) on the same name and ask
 the compounder-specific question: *what revenue growth and margin does the current price
 imply, and are those numbers consistent with a plausible TAM trajectory?* If the market
 price implies 15% revenue growth in perpetuity when the TAM grows at 6%, the price is
@@ -399,7 +397,7 @@ company worth?", it is the answer.
       operating value." If > 75%, the near-term forecast is too short or too thin.
 - [ ] **Margin-of-safety band** — a range is given around the base-case value, driven by
       plausible variation in the two most sensitive drivers (typically terminal ROC spread
-      and revenue growth). Use `monte_carlo.py` or a simple scenario table (bear / base /
+      and revenue growth). Use `mc.json` (`analyst_collective.engine.monte_carlo`) or a simple scenario table (bear / base /
       bull) with explicit driver values. "About $150/share" without a band is a point
       estimate masquerading as precision.
 - [ ] **Bear case is as rigorous as the bull case** — the bear scenario has explicit
@@ -458,7 +456,7 @@ company worth?", it is the answer.
   them only if the firm's risk profile has structurally changed, not if the valuation is
   not what you hoped.
 
-> Worked template: `templates/default.microsoft.json` → `dcf_valuation.py` (the FCFF
+> Worked template: `templates/assumptions.example.json` → `ac run` (`analyst_collective.engine.dcf`, the FCFF
 > engine, fed adjusted moat-compounder inputs). Classifier & other archetypes: `SKILL.md`
 > (Mode A step 2). Voice & numbers ledger: `references/report-voice.md`.
 > The master lens source is Aswath Damodaran's published work — his blog (Musings on

@@ -3,11 +3,12 @@ name: equity-research-analyst
 description: >
   Fundamental public-equity underwriting in a story-to-numbers-to-value style.
   Use for company initiation, focused valuation, report critique, valuation
-  refreshes, and research packages for listed companies, including cyclical,
-  financial, young-growth, holding-company, SOTP, and strategic-value cases.
+  refreshes, and research packages for listed US, HK, and China A-share
+  companies, including cyclical, financial, young-growth, holding-company,
+  SOTP, and strategic-value cases.
 ---
 
-# Equity Research Analyst
+# Equity Research Analyst (AnalystCollective v2)
 
 Route the request to the smallest workflow that can support the decision. The
 skill produces an evidence-backed research artifact, not personalized investment
@@ -19,16 +20,15 @@ Choose one `coverage.mode` before research begins:
 
 | Mode | Use when | Hero artifact |
 |---|---|---|
-| `full_initiation` | A new name needs complete underwriting | Research report |
+| `full_initiation` | A new name needs complete underwriting | Research report + PDF |
 | `focused_valuation` | The question is mainly value, expectations, or scenarios | Valuation memo/model |
 | `critique` | A third-party report or thesis must be challenged | Severity-ranked critique |
 | `refresh` | Prior work needs new facts, price, or assumptions | Update memo |
 | `research_skeleton` | Data access is incomplete or the user wants a starting pack | Sourced research skeleton |
 
 Also record `coverage.audience`: `long_only`, `buy_side`, `sell_side`,
-`model_first`, or `general`. If the user does not specify a mode, infer the
-narrowest one from the requested deliverable. Ask only when issuer/security,
-as-of date, or circulation intent would materially change the result.
+`model_first`, or `general`. Ask only when issuer/security, as-of date, or
+circulation intent would materially change the result.
 
 Do not route simple live-price retrieval, portfolio optimization, personal trade
 instructions, or private-company diligence through this full workflow.
@@ -37,204 +37,141 @@ instructions, or private-company diligence through this full workflow.
 
 Read these before running the active workflow:
 
-- `references/publishing-contract.md` for language, T0-T4 source tiers,
+- `references/publishing-contract.md` for language lock, T0-T4 source tiers,
   chart paths, cyclical normalization, and release checks.
 - `references/research-package-contract.md` for source IDs, market snapshot,
   assumption lineage, conflicts, readiness, and disclosure modes.
-- `references/loop-protocol.md` when iterative or cross-review gates are used.
+- `references/loop-protocol.md` and `references/cross-model-guide.md` for the
+  7 Type-A gates and 2 Type-B cross-model gates (`assumptions` and `final`).
 
 If the thesis invokes national strategy, critical infrastructure, key minerals,
-energy security, maritime/logistics security, domestic substitution, or another
-policy bottleneck, also read `references/strategic-value.md`.
+energy/maritime security, or domestic substitution, also read
+`references/strategic-value.md`.
 
-## Stage map
+## Architecture: 6 Cognitive Skills + Zero-LLM `ac` CLI
 
-Stage IDs are stable; child skills should refer to IDs rather than step numbers.
+All deterministic math, data fetching, schema validation, bundle export, chart
+rendering, strict linting, PDF rendering, release gating, and workspace
+archiving execute via the zero-LLM `ac` CLI (`src/analyst_collective/`).
+Cognitive judgment lives in 6 focused skills under `skills/`:
 
-| Stage ID | Sub-skill | Purpose |
+| Skill | Role | Primary `ac` CLI commands |
 |---|---|---|
-| `risk-inputs` | `fetch-damodaran-data` | Current ERP, CRP, beta, WACC, and risk-free inputs |
-| `classify` | `classify-archetype` | Business archetype and life-cycle phase |
-| `industry` | `analyze-industry` | Cycle, structure, margins, leader rotation |
-| `theme` | `analyze-theme` | TAM, value chain, demand and competitive map |
-| `company` | `analyze-company` | Business model, moat, history, drawdowns, management |
-| `assumptions` | `build-assumptions` | Story-to-driver translation and model inputs |
-| `valuation` | `run-valuation` | DCF, reverse DCF, scenarios, comps, SOTP as applicable |
-| `durability` | `durability-check` | ROIC-WACC spread, CAP, RONIC fade, moat threats |
-| `triangulation` | `triangulate` | Variant perception and dispute locus |
-| `charts` | `generate-charts` | Decision-useful charts from validated JSON |
-| `report` | `write-report` | Investor-facing artifact |
-| `pre-render-audit` | `self-audit` | Model, evidence, lint, and chart gates |
-| `render` | `generate-pdf` | PDF, previews, and visual inspection |
-| `post-render-audit` | `self-audit` | PDF integrity, visual review, and artifact hashes |
-| `release` | `release_decision.py` | Non-waivable final posture |
+| `skills/underwrite-research/SKILL.md` | Workspace setup, US/HK/CN + Damodaran ingestion, dual classification, industry/theme/company/durability research | `ac init`, `ac fetch`, `ac status` |
+| `skills/build-assumptions/SKILL.md` | Accounting adjustments, 4 drivers, `data/assumptions.json`, provenance sync, Gate 1 bundle | `ac sync-package`, `ac review-pack --gate assumptions` |
+| `skills/write-report/SKILL.md` | Valuation suite, 7-lens triangulation, chart/PDF rendering, investor prose, Gate 2 bundle | `ac run`, `ac charts`, `ac render`, `ac review-pack --gate final` |
+| `skills/type-b-review/SKILL.md` | Independent cross-model audit on Gate 1 (`assumptions`) and Gate 2 (`final` + `previews/page_*.png`) | `ac verdict record`, `ac release` |
+| `skills/critique-report/SKILL.md` | Mode B: audit third-party reports with quoted evidence + engine replication/reverse-solve | `ac init`, `ac run`, `ac render` |
+| `skills/refresh-valuation/SKILL.md` | Mode C: archive to `history/<date>/`, compute driver deltas, re-run & re-release | `ac refresh`, `ac fetch`, `ac run`, `ac release` |
 
-Shared utilities:
+## Produce workflow (`full_initiation` / `focused_valuation`)
 
-- `research`: coordinate web research, source cards, and fact checks.
-- `fetch-data`: create a financial-data skeleton; connector success never
-  substitutes for filing verification.
-
-Analysis skills send research briefs to `research`; avoid uncoordinated duplicate
-searches that erase source identity or conflict history.
-
-## Produce workflow
-
-### 1. Establish identity, snapshot, and readiness
-
-Create `TICKER_research_package.json` before a formal valuation. Record:
-
-- company, ticker, exchange, security type, reporting currency, and ADR ratio if relevant;
-- current price with timestamp and currency;
-- dated risk-free rate (and ERP/CRP where applicable) with source IDs;
-- diluted shares with date, cash, debt, leases/non-controlling interests where material;
-- stable source IDs, source type, T0-T4 reliability tier, as-of/retrieval dates;
-- `underwriting_status`: `preliminary`, `target_ready`, or `ownership_ready`;
-- `circulation_status`: `internal` or `external`;
-- disclosure mode and any user-verified disclosure context.
-
-Run:
+### 1. Initialize workspace, fetch data, and research (`underwrite-research`)
 
 ```bash
-python scripts/validate_research_package.py TICKER_research_package.json
+ac init <TICKER> --company "<Company Name>" --author-family <anthropic|openai|google> \
+  --underwriting-status preliminary --circulation-status internal --lang <en-US|zh-CN>
+ac fetch <TICKER> [--financials] [--domicile "United States"] [--offline]
 ```
 
-Missing identity, price timestamp/currency, diluted shares, or the EV bridge is a
-formal-target blocker. Continue only as `preliminary`; label the output "No formal
-rating or target" until the blocker is cleared.
+`ac fetch` creates `coverage/<TICKER>/`, routes automatically (`edgar` ->
+`yfinance` for US; `cn_hk` [AKShare] -> `yfinance` for `.SS`/`.SZ`/`.BJ`/`.HK`),
+pulls Damodaran ERP/CRP/risk-free inputs into `data/damodaran.json`, and seeds
+`data/research_package.json`. Verify load-bearing numbers against T0/T1 filings,
+preserve disagreements in `conflicts[]`, and complete dual classification
+(archetype + life-cycle phase), 10+ yr industry history + leader rotation,
+dual-path TAM x share build (with Big Market Delusion check), 10-yr company
+trajectory + >50% drawdowns + SBC dilution, and R&D-adjusted ROIC/CAP durability.
 
-### 2. Classify and research
+Missing identity, price timestamp/currency, diluted shares, or capital bridge is
+a formal-target blocker. Continue only as `preliminary` ("No formal rating or
+target") until cleared.
 
-Run `risk-inputs` and `classify`, then research `industry` and `theme` in parallel
-when useful. Run `company` with that context. Preserve disagreements between
-sources in the conflict register; do not silently choose the convenient value.
+### 2. Build assumptions and clear Type-B Gate 1 (`build-assumptions` -> `type-b-review`)
 
-Consistency gate: industry structure, company moat, TAM/share path, capital needs,
-and life-cycle classification must agree or route the issue back to its source.
-
-For strategic sectors, distinguish a cyclical swing from a regime shift in demand,
-supply security, financing, or state-aligned capital allocation.
-
-### 3. Build and validate assumptions
-
-Run `assumptions`. Every material engine input must have an entry in the research
-package assumption register with value, unit, period/as-of date, evidence label,
-source IDs, basis, and transformation. Use `_provenance_file` in assumptions JSON
-only as a pointer; keep provenance in the sidecar.
-
-Run the research-package cross-check plus the validator/engine pair for the
-classified archetype. `validate_assumptions.py` is the intrinsic-DCF contract;
-Financials and SOTP inputs must use their own engines and must not be forced into
-that schema.
+Compute accounting adjustments numerically first (R&D capitalization, operating
+leases, cyclical/one-off normalization, SBC dilution), then populate
+`coverage/<TICKER>/data/assumptions.json` (using the archetype template under
+`templates/`). Sync provenance and export the Gate 1 review bundle:
 
 ```bash
-python scripts/validate_assumptions.py TICKER_assumptions.json
-python scripts/validate_research_package.py TICKER_research_package.json --assumptions TICKER_assumptions.json
+ac sync-package <TICKER>
+ac run <TICKER> --price <PRICE> [--archetype <archetype>]
+ac review-pack <TICKER> --gate assumptions
 ```
 
-Do not capitalize a cyclical peak or trough. Normalize a full cycle, defend price
-and cost decks, separate maintenance/growth capex, and test trough survival.
-
-### 4. Value and interpret
-
-Run `valuation`, then `durability` and `triangulation`.
-
-Required when applicable:
-
-- intrinsic value and terminal-value share;
-- reverse DCF / price-implied expectations;
-- low/base/high scenarios or Monte Carlo with reproducible parameters;
-- breakeven conditions and margin-of-safety band;
-- relative valuation, SOTP, or archetype-specific cross-check;
-- variant perception: what the market believes, what differs, why, and what
-  observation would falsify the call.
-
-Do not average conflicting valuation lenses. Explain which lens answers which
-question and locate the disagreement.
-
-If strategic value is claimed, use `scripts/strategic_value.py` to separate:
-
-1. shareholder-capturable benefits through cash flow, WACC, option value, or distributions;
-2. strategic obligations or policy constraints as negative value; and
-3. national/social externalities outside the target price.
-
-National importance is never a blank valuation premium.
-
-### 5. Charts, report, pre-render audit, render, and release
-
-Run `charts` only from validated engine outputs. The path contract is flat:
-
-```markdown
-![](figs/<TICKER>_<kind>)
-```
-
-No extension and no ticker subdirectory. The renderer resolves SVG first, PNG second.
-
-Run `report`, then:
+Route `coverage/<TICKER>/review/bundles/assumptions_bundle.md` to an independent
+cross-model reviewer (`skills/type-b-review/SKILL.md`, `reviewer_family != author_family`)
+and record the verdict:
 
 ```bash
-python scripts/report_lint.py TICKER_report.md --strict
-python scripts/validate_research_package.py TICKER_research_package.json --assumptions TICKER_assumptions.json
+ac verdict record <TICKER> --gate assumptions --in <verdict.json> --author-family <family>
 ```
 
-Run `pre-render-audit`, then `render`, then `post-render-audit`. This ordering is
-mandatory: pre-render checks cannot claim that a PDF passed, and PDF generation
-cannot require a post-render verdict. Inspect previews for language consistency,
-CJK fonts, chart embedding, first-page posture, page numbers, and overlap.
+If no independent cross-model reviewer is reachable, record an explicit internal
+draft only (`--unverified`); never issue a same-family Type-B pass.
 
-Save an `equity-audit-state.v1` artifact only after the post-render checks and
-compute the non-waivable final decision:
+### 3. Value, triangulate, chart, write, and render (`write-report`)
+
+Run the deterministic suite, build charts, write `coverage/<TICKER>/report/report.md`,
+and render the PDF + page previews:
 
 ```bash
-python scripts/release_decision.py TICKER_audit_state.json --json
+ac run <TICKER> --price <PRICE> [--archetype <archetype>] [--comps <comps.json>] [--sotp <sotp.json>] [--strategic <strategic.json>]
+ac charts <TICKER> [--theme default|goldman] [--lang <en-US|zh-CN>]
+ac render <TICKER> [--style professional|bw|internal] [--lang <en|zh>] --verify-visual
+ac review-pack <TICKER> --gate final
 ```
 
-## Release postures
+- **Triangulation:** Compare all 7 lenses side-by-side without averaging. State
+  the specific dispute locus, falsifiable variant perception, diligence
+  concentration, dated `revisit-by` catalyst, and margin-of-safety buy-band.
+- **Strategic value:** When applicable, pass `--strategic <strategic_input.json>`
+  to `ac run`; separate shareholder-capturable benefits, obligations, and
+  excluded national/social externalities.
+- **Chart syntax:** Flat extensionless `![](figs/<TICKER>_<kind>)` followed by an
+  italic caption paragraph.
+- **Language & voice:** Lock `report_lang`; zero second-person ("you"/"你"),
+  zero emoji, prose-dominant, validated posture upfront, mode-appropriate
+  disclosure block, and Numbers Ledger (Appendix A).
 
-- `preliminary`: may circulate internally as a clearly labelled draft; no formal
-  rating, target, or ownership-ready conclusion.
-- `target_ready`: identity, market snapshot, capital bridge, material input
-  provenance, and conflicts pass; a formal value/rating may be stated.
-- `ownership_ready`: `target_ready` plus liquidity, catalyst/revisit window,
-  thesis breakers, and monitoring state. Do not infer personalized position size.
+### 4. Clear Type-B Gate 2 and compute release posture (`type-b-review` -> `ac release`)
 
-The retry budget never changes a gate result. Type-A failure, unresolved CRITICAL,
-unverified external disclosures, or a readiness blocker ends in `BLOCKED` or
-`DRAFT_ONLY`. It cannot be converted into publishable work by adding a caveat.
+An independent cross-model reviewer reads `review/bundles/final_bundle.md` AND
+inspects `report/previews/page_*.png`, scores all 8 dimensions
+(`FINAL_AUDIT_DIMENSIONS`), and records the final verdict:
 
-Type-B review may be marked `UNVERIFIED` when independent review is unavailable,
-but only if all Type-A gates pass and the posture remains appropriate.
+```bash
+ac verdict record <TICKER> --gate final --in <verdict.json> --author-family <family>
+ac release <TICKER> --json
+```
 
-## Disclosure modes
+`ac release` aggregates all 7 Type-A gates (`assumptions`, `research_package`,
+`valuation`, `lint`, `charts`, `pdf`, `artifacts` SHA-256 hashes) plus both
+Type-B verdicts into `review/audit_state.json` and emits the non-waivable
+decision: `READY`, `INTERNAL_UNVERIFIED`, `DRAFT_ONLY`, or `BLOCKED`.
 
-- `internal_research`: factual provenance, limitations, risks, and not-advice
-  disclaimer. Do not fabricate Reg AC, firm conflicts, or rating distribution.
-- `publication_style_unverified`: polished format, explicitly not cleared for
-  external circulation; no factual certification or negative conflict assertions.
-- `verified_external_circulation`: use the full disclosures template only after
-  the user supplies and verifies analyst/firm identity, conflicts, compensation
-  context, rating distribution, and jurisdiction-specific requirements.
+## Release postures and disclosure modes
 
-## Critique workflow
+- **Underwriting status:** `preliminary` (draft only, no formal rating/target),
+  `target_ready` (identity, market snapshot, capital bridge, provenance, and
+  conflicts pass), `ownership_ready` (`target_ready` + liquidity, catalysts,
+  thesis breakers, monitoring). Never infer personalized position size.
+- **Disclosure modes:** `internal_research` (sources, limitations, risks, dates,
+  not-advice disclaimer), `publication_style_unverified` (house style, explicitly
+  not cleared for external circulation), `verified_external_circulation` (full
+  Appendix B only after user confirms analyst/firm identity, conflicts, and
+  rating distribution).
+- No retry limit can waive a failed Type-A gate, unresolved `CRITICAL`, or
+  unverified external disclosure.
 
-Use `critique-report`: extract thesis and key inputs, rerun what matters, score the
-rubric, lead with severity-ranked findings, and state the evidence or assumption
-change that would alter the verdict. Never inherit the source report's confidence.
+## Mode B (`critique-report`) and Mode C (`refresh-valuation`)
 
-## Refresh workflow
-
-Use `refresh-valuation`: sweep developments since the last valid-as-of date, mark
-each stable driver ID as `CONFIRMS`, `STRENGTHENS`, `WEAKENS`, or `BREAKS`, update
-only affected components, and preserve prior state. Re-run the same package,
-assumption, lint, readiness, and disclosure gates.
-
-## Deliverables
-
-Choose one hero artifact and keep companions subordinate:
-
-- hero: report, focused valuation memo, critique, or refresh memo;
-- companion: model/assumptions JSON and `TICKER_research_package.json`;
-- support: valuation JSON, charts, source cards, conflict register, and PDF.
-
-Every material number needs a stable source ID, tier, as-of date, unit/currency,
-and an inspectable transformation. Bear and bull cases need comparable rigor.
+- **Critique (`skills/critique-report/SKILL.md`):** Extract claims/inputs, score
+  the rubric with quoted evidence, replicate and reverse-solve via `ac run`,
+  write Template B memo, and rank findings by severity.
+- **Refresh (`skills/refresh-valuation/SKILL.md`):** Run `ac refresh <TICKER>` to
+  archive `model/`, `report/`, `review/` into `history/<date>/` and emit
+  `data/refresh_delta.json`; run `ac fetch` + dated sweep; mark drivers
+  `CONFIRMS`/`STRENGTHENS`/`WEAKENS`/`BREAKS`; re-run `ac run` at current price
+  and re-clear gates.

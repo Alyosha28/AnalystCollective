@@ -1,17 +1,21 @@
-# Self-Audit Gate Compatibility Note
+# Self-Audit & Release Gate Reference
 
-The canonical, executable release gate is `../skills/self-audit/SKILL.md`.
-This file remains only so older links do not break.
+The canonical Type-B audit protocol is [`../skills/type-b-review/SKILL.md`](../skills/type-b-review/SKILL.md),
+and the executable release decision is enforced by `ac release <TICKER>`
+(`analyst_collective.contracts.audit_state` + `analyst_collective.contracts.release`).
 
-Do not copy a checklist from this compatibility note. The canonical gate requires:
+`ac release <TICKER>` builds `coverage/<TICKER>/review/audit_state.json`
+(`equity-audit-state.v1`) and verifies:
 
-- assumptions and research-package validation;
-- readiness and market-snapshot checks;
-- strict report lint, chart/PDF/artifact checks;
-- eight-dimension adversarial review;
-- mode-appropriate, truthful disclosures; and
-- `scripts/release_decision.py` as the final non-waivable posture decision.
+- **7 Type-A gates:** `assumptions`, `research_package`, `valuation`, `lint`
+  (`--strict`), `charts`, `pdf`, and `artifacts` (SHA-256 hashes + report
+  `SRC-...` lineage);
+- **2 Type-B gates:** `assumptions` freeze verdict and `final` 8-dimension
+  verdict (`verdicts/assumptions.json` and `verdicts/final.json`), checked for
+  cross-model independence (`reviewer_family != author_family`);
+- **Mode-appropriate, truthful disclosures** (`internal_research`,
+  `publication_style_unverified`, or user-verified `verified_external_circulation`).
 
-Type-A failures, unresolved CRITICAL findings, formal-target readiness blockers,
-and unverified external disclosures remain `BLOCKED` or `DRAFT_ONLY` after retry
-exhaustion. A caveat cannot turn them into a pass.
+Type-A failures, unresolved `CRITICAL` findings, formal-target readiness
+blockers, same-family Type-B verdicts, and unverified external disclosures remain
+`BLOCKED` or `DRAFT_ONLY`. A prose caveat cannot convert them into `READY`.

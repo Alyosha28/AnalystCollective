@@ -2,7 +2,7 @@
 
 How to value a business that has **no past worth extrapolating and a future that is
 almost entirely terminal**. The FCFF engine still applies — this archetype *reuses*
-the default `scripts/dcf_valuation.py` — but it leans on two features the mature case
+the default FCFF engine (`ac run --archetype young`, `analyst_collective.engine.dcf`) — but it leans on two features the mature case
 ignores: the **failure branch** (`failure_probability`, `failure_value_per_share`) and
 the **base→target margin glide** out of negative territory. The one school that owns
 this ground is **Damodaran's "dark side of valuation"**: value the company as an
@@ -81,7 +81,7 @@ single forward multiple applied to a far-future earnings number.
 Make the thesis the sentence: *PV of a probability-weighted path to a target margin over
 a scaling revenue base, gated by survival* — not "trades at N× 2030 earnings".
 
-## 4. Engine mapping → `dcf_valuation.py` (reuses the default FCFF engine)
+## 4. Engine mapping → `ac run --archetype young` (`analyst_collective.engine.dcf`)
 No separate script. The default two-stage FCFF engine handles youth through three input
 moves the mature case leaves idle:
 1. **Negative base margin gliding to a positive target.** Set `base_operating_margin`
@@ -104,18 +104,16 @@ moves the mature case leaves idle:
    the spreadsheet.
 
 ```bash
-cd scripts
-python dcf_valuation.py ../templates/young.example.json          # value/share, terminal %, the negative-FCFF table
-python dcf_valuation.py ../templates/young.example.json --json   # for charts.py / programmatic use
+ac run <TICKER> --archetype young --assumptions templates/young.example.json
 ```
-This prints the signature directly: early FCFF rows **negative**, PV of explicit FCFF
+This writes `dcf.json`, `mc.json`, and `breakeven.json` and surfaces the signature directly: early FCFF rows **negative**, PV of explicit FCFF
 **−$584M**, terminal **108% of operating value**, value/share **$16.34** (going-concern
 before the failure weighting is higher; the printed per-share is already failure-adjusted).
 
 **Monte Carlo matters MOST here.** Uncertainty is not a footnote — it is the asset. A
 point estimate of $16.34 hides that the inputs carrying the result (the margin
 convergence year, terminal margin, TAM/share, and the failure probability itself) each
-have wide, fat-tailed ranges. Run `scripts/monte_carlo.py` and **report the
+have wide, fat-tailed ranges. Inspect `mc.json` (`analyst_collective.engine.monte_carlo`) and **report the
 distribution, not the point** — the percentile band is the deliverable, and the price's
 percentile in that band is the decision. A young company quoted as a single number is
 mis-stated by construction.
@@ -229,6 +227,6 @@ the discipline is to value the un-valuable, not to refuse it. Operational moves:
   argued at its optimistic edge, none weighted. Discipline the story with the
   distribution.
 
-> Worked template: `templates/young.example.json` → `dcf_valuation.py` (value/share
+> Worked template: `templates/young.example.json` → `ac run --archetype young` (value/share
 > ≈ $16.34, terminal ≈ 108% of value, explicit FCFF negative). Classifier & other
 > archetypes: `SKILL.md` (Mode A step 2). Methodology backbone: `references/methodology-damodaran.md`.

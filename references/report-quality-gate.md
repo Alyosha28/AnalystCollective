@@ -7,13 +7,12 @@ triangulation, and narrative falsifiability.
 
 **How to use this gate:**
 
-- **Type-A items** (labeled `[A]`) are machine-checkable by `report_lint.py`.
-  The linter must exit with zero FAIL before the report proceeds to PDF.
+- **Type-A items** (labeled `[A]`) are machine-checkable by `ac render` / `ac release`
+  (`analyst_collective.publishing.lint`). The linter must exit with zero FAIL before the report proceeds to PDF.
 - **Type-B items** (labeled `[B]`) require judgment. They are scored by the
-  adversarial review agent (self-audit's 8-dimension critique or the per-stage
-  reviewer). Each receives PASS / REVISE / BLOCK.
-- **Checklist items** (labeled `[✓]`) are structural presence checks. The
-  `self-audit` sub-skill verifies these by reading the report.
+  independent Type-B reviewer (`skills/type-b-review/SKILL.md`). Each receives PASS / REVISE / BLOCK.
+- **Checklist items** (labeled `[✓]`) are structural presence checks verified during
+  authoring (`write-report`) and final review (`type-b-review`).
 - **Publishing contract**: Before scoring, apply
   `references/publishing-contract.md`. Its language lock, source-tier ledger,
   cyclical normalization, and PDF checks are part of this gate.
@@ -134,22 +133,16 @@ triangulation, and narrative falsifiability.
 
 ## Quick Pre-Publish Check
 
-Before running the full 52-point gate, run these three quick checks:
+Before running `ac release`, run the deterministic `ac` CLI gates:
 
 ```bash
-# 1. Mechanical lint (Type-A gates)
-python scripts/report_lint.py output/TICKER_research_report.md
-# Must exit 0 with zero FAIL lines.
+# 1. Sync research package & validate assumptions
+ac sync-package <TICKER>
 
-# 2. Chart coverage
-python scripts/select_charts.py TICKER --data-dir data/ --json | python -c "
-import sys, json; d = json.load(sys.stdin)
-missing = set(d['required']) - set(d['data_ready'])
-if missing: print(f'BLOCK: {len(missing)} required charts missing data: {missing}')
-"
-# Must print nothing (no missing required charts).
+# 2. Build manifest & render required charts
+ac charts <TICKER>
 
-# 3. PDF render with visual verify
-python src/common/build_report.py TICKER
-# Must exit 0, PDF size < 5MB, preview PNGs show no logo overlap.
+# 3. Strict report lint + PDF render + visual previews
+ac render <TICKER> --verify-visual
+# Must exit 0, PDF valid, preview PNGs show no logo overlap or missing glyphs.
 ```

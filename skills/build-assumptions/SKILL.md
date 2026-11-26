@@ -1,206 +1,83 @@
 ---
 name: build-assumptions
 description: >
-  Translate the story into the four value drivers with accounting adjustments.
-  Produce an engine-valid assumptions JSON and field-level provenance entries
-  from industry, company, theme, and archetype research.
+  Translate research into the four value drivers with quantitative accounting
+  adjustments, produce coverage/<TICKER>/data/assumptions.json, sync provenance
+  via `ac sync-package`, and export the Type-B assumptions freeze bundle via
+  `ac review-pack --gate assumptions`.
 ---
 
 # Build Assumptions
 
-**Pipeline stage:** `assumptions`. This is the critical translation step —
-story becomes numbers. It consumes `industry`, `theme`, `company`, and `classify`.
-Produces the `assumptions.json` that the engine runs on.
+**Pipeline stage:** `assumptions` freeze (Type-B Gate 1). Consumes `underwrite-research`
+outputs and `coverage/<TICKER>/data/` (`fetch_skeleton.json`, `damodaran.json`,
+`research_package.json`) to produce a validated model contract ready for independent
+review before running the final report.
 
-## Input
-- Industry analysis
-- Company analysis
-- Theme/TAM/competitive analysis
-- Archetype classification — determines which drivers are needed
-- `TICKER_research_package.json` — receives field-level assumption lineage
+## 1. Accounting Adjustments FIRST (Computed with Numbers)
 
-## What you produce
+Compute adjustments before setting forecast drivers — never merely describe them:
+- **Capitalize R&D:** Add current-year R&D back to EBIT; amortize prior R&D over asset life
+  (5 yrs software/semis, 8-10 yrs pharma). Output R&D-adjusted operating margin and ROIC.
+- **Capitalize operating leases:** Include lease liabilities in `debt` if not already on balance sheet.
+- **Normalize one-offs & cycles:** Strip non-recurring items. For `cyclical`, build the cycle
+  price/cost deck (`templates/cyclical.freeport.json` or normalized mid-cycle DCF inputs) before
+  forecasting; never capitalize spot peak or trough margins.
+- **Treat SBC as a real cost:** Reflect full dilution in `shares_outstanding` and state the 5-yr
+  annual dilution rate; never add SBC back as non-cash.
 
-1. **Accounting adjustments** — R&D capitalization, lease capitalization, one-off
-   normalization, SBC treatment — computed with actual numbers, not described
-2. **The four drivers** (or archetype-specific equivalents) — each with basis,
-   low/base/high range, and convergence path
-3. **A complete `assumptions.json` file** — written to disk, ready for engine execution
-4. **An assumptions narrative** — prose that explains every material input
-5. **Assumption-register entries** — exact input path, value, unit, as-of date,
-   evidence label, source IDs, basis, and transformation in the research package
+## 2. Translate Story into Model Drivers
 
-### Accounting adjustments (NON-NEGOTIABLE — do these FIRST)
+For each material input, define **current value -> target value -> convergence path -> basis ->
+low/base/high range** (`references/input-estimation.md`):
 
-Before forecasting, adjust the historical financials:
+1. **Revenue growth (`revenue_growth`):** Segment TAM x share build (10-year array), declining
+   monotonically toward `<= risk_free_rate` by Y10.
+2. **Operating margin (`base_operating_margin` -> `target_operating_margin`):** R&D-adjusted;
+   justified against company history and peer medians; premium to peers requires moat defense.
+3. **Reinvestment efficiency (`sales_to_capital`):** Grounded in company history and sector median
+   (`Reinvestment = delta_Revenue / sales_to_capital`).
+4. **Cost of capital (`cost_of_capital_initial` -> `cost_of_capital_terminal`):** Anchored to
+   live `data/damodaran.json` (dated risk-free rate adjusted for sovereign default spread if non-Aaa,
+   implied ERP, country risk premium). Evaluate trust-deficit overlay explicitly (named premium or
+   explicitly declined). Set `terminal_growth <= risk_free_rate` and `terminal_roc <= current ROIC`
+   (unless defended).
 
-- **Capitalize R&D.** Add current-year R&D back to operating income; amortize prior
-  years' R&D over an appropriate life (5 yrs for software/chips, 8–10 for pharma).
-  Recompute operating margin and invested capital on the adjusted basis.
-  *This typically raises margins by 2–5pp and changes ROIC meaningfully.*
-  Output: R&D-adjusted historical margin, R&D-adjusted ROIC.
-- **Capitalize operating leases** as debt (if not already under IFRS 16 / ASC 842).
-- **Normalize one-offs.** Strip non-recurring items; for cyclicals, use through-cycle
-  average margins, not peak or trough.
-- **Treat SBC as a real cost.** Count dilution in share count; do NOT add back as
-  "non-cash" and ignore. State the annual dilution rate over the past 5 years.
-- **For cyclicals, build the cycle layer before the generic DCF.** Commodity,
-  panel, memory, shipping, chemicals, and other price-taking businesses require
-  a separate `TICKER_cyclical_inputs.json` containing the price deck, cost deck,
-  volume/capacity path, utilization, capex, normalized price, trough/peak price
-  band, mid-cycle EV/EBITDA multiple, and method weights. Do not hide the cycle
-  call inside a single revenue-growth or target-margin assumption.
+Use the archetype-appropriate template under `templates/`:
+- Default / Growth: `templates/assumptions.example.json` (contract: `templates/schemas/assumptions.schema.json`)
+- Financials: `templates/financials.example.json`
+- Cyclical: `templates/cyclical.freeport.json`
+- Young: `templates/young.example.json` (requires `failure_probability` & `failure_value_per_share`)
+- Mature: `templates/mature.example.json`
+- Holding-co / SOTP: `templates/tencent.sotp.json` (+ `core_assumptions_path`)
 
-### The four drivers (Default archetype)
+Write `coverage/<TICKER>/data/assumptions.json` (and `sotp.json` / `comps.json` /
+`strategic_value_input.json` where applicable). Keys starting with `_` are non-executable
+comments only; field-level lineage belongs in `data/research_package.json`.
 
-For each driver, produce: **current value → target value → convergence path → basis
-→ low/base/high range.**
+## 3. Sync Provenance and Freeze Assumptions (Type-B Gate 1)
 
-1. **Revenue growth** — from the theme step's TAM × share build
-   - Segment-by-segment, declining toward riskfree rate by year 10
-   - Stated as an annual growth path, not a single rate
-   - Two-way reconciliation: top-down TAM×share vs bottom-up units×ASP
-
-2. **Target operating margin** — R&D-adjusted
-   - Justified against: firm's own best historical years, peer-group margins, moat
-   - Convergence year stated (how fast from current to target)
-   - Premium to peers requires moat justification
-
-3. **Reinvestment efficiency (sales-to-capital)**
-   - Grounded in firm's history and industry median
-   - Reinvestment = ΔRevenue ÷ sales-to-capital
-   - Capital-light path requires justification
-
-4. **Cost of capital** — uses CURRENT implied ERP from Damodaran data page (never hardcoded)
-   - Riskfree rate + beta x ERP + country/geography adjustments
-   - Riskfree rate adjusted for sovereign default spread if sovereign is not Aaa-rated (Damodaran Jul 2025 methodology)
-   - Country risk premium applied where operations warrant (fetched from ctryprem.xlsx)
-   - Trust-deficit / institutional-risk overlay evaluated and documented as named, separate premium (0.25-1.00%) if active
-   - Initial at sector average (from wacc.xls), glides to mature market average per life-cycle phase
-   - For financials: cost of equity only (Ke)
-   - For young companies: consider failure probability
-
-### Assumptions.json structure
-
-```json
-{
-  "_provenance_file": "NVDA_research_package.json",
-  "_units": "money and shares in millions; rates in decimals",
-  "company": "NVIDIA Corporation (NVDA)",
-  "valuation_date": "2023-06-10",
-  "base_revenue": 25878.0,
-  "revenue_growth": [0.505, 0.453, 0.401, 0.349, 0.298, 0.246, 0.194, 0.142, 0.090, 0.039],
-  "base_operating_margin": 0.32,
-  "target_operating_margin": 0.40,
-  "margin_convergence_year": 4,
-  "sales_to_capital": 1.15,
-  "tax_rate": 0.15,
-  "cost_of_capital_initial": 0.1221,
-  "cost_of_capital_terminal": 0.0885,
-  "coc_glide_start_year": 5,
-  "coc_glide_end_year": 10,
-  "terminal_growth": 0.0385,
-  "terminal_roc": 0.12,
-  "cash": 15320.0,
-  "debt": 11000.0,
-  "minority_interests": 0.0,
-  "nonoperating_assets": 0.0,
-  "shares_outstanding": 2470.0,
-  "failure_probability": 0.0,
-  "failure_value_per_share": 0.0
-}
-```
-
-This is the engine contract, not a loose illustration. Validate it against
-`../../templates/schemas/assumptions.schema.json`. Keys beginning with `_` are
-non-executable comments; never place the only copy of provenance in them.
-
-For other archetypes, use the appropriate template from `../../templates/`:
-- Financials → `../../templates/financials.example.json`
-- Cyclical → `../../templates/cyclical.freeport.json`
-- Young → `../../templates/young.example.json`
-- Mature → `../../templates/mature.example.json`
-- Holding-co → `../../templates/tencent.sotp.json`
-
-## Output
-
-1. Write the assumptions JSON file to disk (name it after the ticker: `TICKER_assumptions.json`)
-2. For cyclical archetypes, also write `TICKER_cyclical_inputs.json` for
-   `../../scripts/cyclical_valuation.py`
-3. Produce an assumptions narrative (~500 words) explaining each driver's basis,
-   the accounting adjustments made, and the key judgment calls
-4. Update the `assumptions` register in `TICKER_research_package.json`
-
-## Integration notes
-- Feeds directly into `run-valuation`
-- The input-estimation methodology is in `../../references/input-estimation.md`
-- Template files in `../../templates/` show the exact JSON structure expected
-- The assumptions narrative is used verbatim in the report's "Story → numbers" section
-
-Run the lineage gate plus the applicable model gate before handing off:
+Run the zero-LLM CLI gates:
 
 ```bash
-python ../../scripts/validate_research_package.py TICKER_research_package.json --assumptions TICKER_model.json
+ac sync-package <TICKER>
+ac run <TICKER> --price <CURRENT_PRICE> [--archetype <archetype>]
+ac review-pack <TICKER> --gate assumptions
 ```
 
-| Archetype | Model gate |
-|---|---|
-| Standard / Young / Mature / Declining | `validate_assumptions.py` then `dcf_valuation.py --json` |
-| Financials | `financial_valuation.py ... --json` |
-| Holding-company | `sotp.py ... --json`; separately validate any referenced core DCF |
-| Cyclical | `cyclical_valuation.py ... --json` plus the applicable core DCF gate |
+- `ac sync-package` registers every model input in `data/research_package.json`, cross-checks
+  values, verifies `terminal_growth <= risk_snapshot.risk_free_rate`, and validates source IDs,
+  market snapshot, and readiness (`preliminary` vs `target_ready` vs `ownership_ready`).
+- `ac review-pack --gate assumptions` exports `coverage/<TICKER>/review/bundles/assumptions_bundle.md`.
+- Hand `assumptions_bundle.md` to `skills/type-b-review/SKILL.md` (independent cross-model family)
+  and record the Gate 1 verdict via `ac verdict record <TICKER> --gate assumptions --in <verdict.json>`.
+  If cross-model review is unavailable, record an explicit internal draft with `--unverified`.
 
-## Adversarial Review Gate
+## Self-Check Before Gate 1 Submission
 
-### Review criteria
-- [ ] **Accounting first:** R&D capitalization done with NUMBERS (not described),
-  leases normalized, one-offs stripped, SBC quantified. Described but not computed → REVISE.
-- [ ] **Revenue bottom-up:** Built by segment (TAM × share). Single growth rate → REVISE.
-- [ ] **Cyclical layer:** For cyclical archetypes, `TICKER_cyclical_inputs.json`
-  exists and states price deck, cost deck, volume/capacity, utilization, capex,
-  normalized price, trough/peak band, and mid-cycle multiple. Missing → REVISE.
-- [ ] **Driver basis:** Each of the four drivers has: current value, target value,
-  convergence path, one-line justification, and low/base/high range. Missing any → REVISE.
-- [ ] **Margin justification:** Target margin justified against company history AND
-  peer group. Premium to peers requires moat justification explicitly stated.
-- [ ] **Growth decline:** Growth explicitly declines to ≤ riskfree by terminal year.
-- [ ] **Data freshness:** All market data (riskfree, ERP, CRP, betas) carries the date it was fetched. Hardcoded ERP or riskfree → REVISE.
-- [ ] **Trust-deficit overlay:** Evaluated and documented (named, separate premium if applied; explicitly declined with reason if not).
-- [ ] **Life-cycle phase integration:** Driver paths (margin shape, growth deceleration, CoC glide timing, terminal structure) are consistent with the assigned life-cycle phase.
-- [ ] **Terminal sanity:** Terminal growth ≤ riskfree rate. Terminal ROC ≤ current
-  ROIC (unless defended). Terminal-value % of total stated.
-- [ ] **JSON contract:** the archetype-specific validator/engine load passes;
-  `validate_assumptions.py` is required only for intrinsic-DCF inputs. Merely
-  parsing JSON is not enough.
-- [ ] **Lineage contract:** every material input passes the research-package
-  cross-check; no dangling source IDs or derived proxy labelled as consensus.
-- [ ] **Engine sanity:** Quick run of `dcf_valuation.py` (or archetype equivalent)
-  produces a positive, non-absurd value. Negative or $0 value → REVISE.
-
-### Common failure modes
-- Accounting adjustments described but not computed (no adjusted margin, no adjusted ROIC)
-- Margin target asserted ("40%") without peer-group or historical justification
-- Growth path that never declines to riskfree
-- SBC "not material" without quantification
-- Terminal growth > riskfree rate (fatal but surprisingly common)
-- JSON that doesn't match the engine's expected schema
-
-### Verdict thresholds
-- **PASS:** Accounting computed, drivers justified, JSON valid, engine sanity clean.
-- **REVISE:** Missing adjustments, unjustified drivers, JSON errors, engine sanity fails.
-- **BLOCK:** Terminal growth > riskfree, revenue >100% TAM share, or fabricated inputs.
-
-### Self-check (run before submitting to review)
-- [ ] Accounting adjustments done BEFORE forecasting (R&D, leases, one-offs, SBC)
-- [ ] Revenue built bottom-up by segment, growth declines to ≤ riskfree
-- [ ] Margin target justified vs history and peers
-- [ ] Sales-to-capital grounded in history
-- [ ] Cost of capital uses current implied ERP (fetched, dated) not hardcoded
-- [ ] Riskfree rate adjusted for sovereign default spread if applicable
-- [ ] Country risk premiums applied where operations warrant (fetched, dated)
-- [ ] Trust-deficit overlay evaluated and documented (or explicitly declined with reason)
-- [ ] Life-cycle phase informs CoC glide timing, margin path shape, terminal structure
-- [ ] Every non-trivial input has a one-line basis and a low/base/high range
-- [ ] JSON passes the applicable live engine-contract validator
-- [ ] Research-package lineage gate passes
-- [ ] Quick sanity: the applicable engine command produces valid JSON and a defensible positive value
+- [ ] Accounting adjustments computed numerically (adjusted margin, adjusted ROIC, SBC dilution).
+- [ ] Segment bottom-up revenue path glides to `<= risk_free_rate`; no single blended growth rate.
+- [ ] Damodaran risk-free, ERP, CRP carry fetch dates; trust-deficit overlay evaluated.
+- [ ] `terminal_growth <= risk_free_rate`; `terminal_roc` consistent with durability CAP.
+- [ ] `ac sync-package <TICKER>` returns valid (`READY` for formal target) and `ac run` produces positive, non-absurd value.
+- [ ] `ac review-pack <TICKER> --gate assumptions` generated cleanly.

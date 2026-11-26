@@ -1,127 +1,83 @@
 ---
 name: critique-report
 description: >
-  Mode B: Audit a third-party equity research report. Extract thesis + inputs,
-  score seven dimensions, re-run through the engine, write severity-tagged findings,
-  and deliver an audit memo in investor-facing prose.
+  Mode B: Audit a third-party equity research report. Extract thesis and inputs,
+  score the critique rubric with quoted evidence, replicate and reverse-solve via
+  `ac run`, write severity-tagged findings, and deliver an investor-facing critique memo.
 ---
 
 # Critique Report (Mode B)
 
-**Pipeline position:** Standalone — Mode B. Invoked when the user asks to audit
-a third-party research report, blog valuation, sell-side note, or LLM-generated
-valuation.
+**Pipeline position:** Standalone — Mode B. Invoked to audit a third-party research report,
+sell-side note, blog valuation, or external PDF.
 
-## Input
-- Research report (PDF, URL, or text)
-- For PDF: use the `pdf` skill to extract text/tables first
+## 1. Extract Before Judging
 
-## Pipeline
+Pull out verbatim where stated (missing values are themselves findings):
+- Recommendation, target/intrinsic value, publication date, and reference price.
+- Four drivers (growth path, margin path, reinvestment/sales-to-capital, cost of capital) and horizon.
+- Terminal assumptions (`terminal_growth`, terminal ROC/multiple) and valuation method(s).
+- Comps set/multiples and uncertainty/scenario analysis.
 
-### Step 1 — Extract before you judge
+## 2. Score the Rubric (`references/report-critique-rubric.md`)
 
-Pull out, verbatim where possible:
-- **Recommendation** and price target/value, **date** and **price** at publication
-- **Four drivers** (growth, margin, reinvestment, discount rate) + time horizon
-- **Terminal assumptions** (stable growth, terminal multiple/ROC)
-- **Method(s)** (DCF? Multiple? SOTP? Narrative-only?)
-- **Comps set** and multiple applied
-- **Uncertainty analysis** (if any)
+Score each dimension (**Pass / Weak / Fail**) backed by quoted evidence from the source report:
+1. **Structural completeness** — Top-down reasoning; possible/plausible/probable discipline.
+2. **Input defensibility** — Drivers anchored to history, peers, and dated sources.
+3. **Internal consistency** — Free growth, >100% TAM share, or `g_terminal > CoC` red flags.
+4. **Accounting integrity** — R&D/leases capitalized, SBC treated as real dilution, one-offs stripped.
+5. **Terminal-value scrutiny** — `terminal_growth <= risk_free_rate`; terminal % of value disclosed.
+6. **Uncertainty handling** — Distribution/scenarios/sensitivity vs point-estimate overconfidence.
+7. **Bias & independence** — Selective comps/dates, incentive alignment, bear-case rigor.
+8. **Strategic value discipline** (when invoked) — Capturable channels vs externalities excluded from target.
 
-If a number isn't stated, that absence is a finding.
+## 3. Replicate and Reverse-Solve via `ac` CLI
 
-### Step 2 — Score seven dimensions
+Initialize an audit workspace and encode the report's stated inputs in `data/assumptions.json`:
 
-Apply `references/report-critique-rubric.md`. Rate each **Pass / Weak / Fail**
-with quoted evidence:
+```bash
+ac init <TICKER> --company "<Company>" --underwriting-status preliminary
+ac run <TICKER> --price <REPORT_PRICE> [--archetype <archetype>]
+```
 
-1. **Structural completeness** — Top-down reasoning? Story possible/plausible/probable?
-2. **Input defensibility** — Drivers justified with data/peers/history?
-3. **Internal consistency** — Inputs cohere? Red flags: free growth, >100% share,
-   growth > CoC in perpetuity
-4. **Accounting integrity** — R&D/leases capitalized? SBC counted? One-offs normalized?
-5. **Terminal-value scrutiny** — Terminal growth ≤ riskfree? Terminal % of value stated?
-6. **Uncertainty handling** — Distribution/scenarios/sensitivity? Or "too uncertain"?
-7. **Bias & independence** — Whose book is being talked? Selective data? Bear case?
+Inspect `coverage/<TICKER>/model/engine_outputs/`:
+- **Replication (`dcf.json` / `financials.json` / `sotp.json`):** Do their inputs reproduce their stated value?
+- **Reverse-solve (`reverse_dcf.json`, `breakeven.json`):** What revenue CAGR, margin, or commodity
+  price must hold to justify their target or current price?
 
-### Step 3 — Re-run their numbers
+## 4. Severity Findings and Verdict
 
-If the report gives enough inputs, encode them in an `assumptions.json` and run:
-- `dcf_valuation.py` — **Replicate:** do their inputs produce their value?
-- `reverse_dcf.py` — **Reverse:** what do their inputs imply must be true?
-- `breakeven.py` — **Breakeven:** what combination of inputs justifies their target?
+| Level | Meaning | Examples |
+|---|---|---|
+| `CRITICAL` | Breaks the conclusion | `terminal_growth > risk_free_rate`; >100% TAM share; double-counted cash |
+| `HIGH` | Materially shifts value | Unprecedented margin target without moat; unadjusted cyclical peak; SBC omitted |
+| `MEDIUM` | Weakens rigor | No uncertainty distribution; thin comps; terminal % >80% unacknowledged |
+| `LOW` | Transparency/style | Inputs untabulated; missing source dates |
 
-### Step 4 — Write severity-tagged findings
+**Verdict rule:** Any `CRITICAL` -> **Not reliable as stated**; `HIGH` only -> **Usable with
+adjustments**; `MEDIUM`/`LOW` only -> **Sound; note the caveats**.
 
-| Level | Meaning | Example |
-|-------|---------|---------|
-| **CRITICAL** | Breaks the conclusion | Terminal growth > riskfree; >100% share; double-counted cash |
-| **HIGH** | Materially shifts value | Margin target far above precedent; CoC ignores cyclicality |
-| **MEDIUM** | Weakens rigor | No uncertainty analysis; thin comps set |
-| **LOW** | Style / transparency | Inputs not tabulated; no source for TAM |
+## 5. Write Critique Memo (Template B)
 
-### Step 5 — Verdict
+Write `coverage/<TICKER>/report/report.md` following Template B (`references/output-templates.md`)
+and `references/report-voice.md` (steel-man first, investor-facing prose, zero second-person,
+zero emoji):
+1. Header (`coverage_mode: critique`, title, firm/author, date, verdict)
+2. What the report claims
+3. Assessment of the reasoning (prose + quoted evidence across scored dimensions)
+4. Re-run results (replication + reverse-solve outputs)
+5. Severity-ranked findings
+6. Verdict & what evidence/assumption change would alter it
 
-**Verdict rule (same as rubric):**
-- Any CRITICAL → **Not reliable as stated**
-- HIGH only → **Usable with adjustments**
-- MEDIUM/LOW only → **Sound; note the caveats**
+Optionally render to PDF and verify lint:
 
-### Step 6 — Write audit memo
+```bash
+ac render <TICKER> --no-strict --lang <en|zh> [--verify-visual]
+```
 
-Use **Template B** from `references/output-templates.md`:
+## Self-Check
 
-1. **Header:** Report title · author/firm · date · verdict
-2. **What the report claims** — recommendation, value, method, drivers
-3. **Assessment of the reasoning** — seven dimensions as prose, each backed by quote + reason
-4. **Re-run results** — replication + reverse-solve
-5. **Findings by severity** — each specific, sourced
-6. **Verdict & what would change it**
-
-## Output
-
-An audit memo (~1,500–2,500 words) in the same investor-facing register:
-- Markdown: `TICKER_critique.md`
-- PDF: via `/generate-pdf` (optional)
-
-## Integration
-- The rubric is in `references/report-critique-rubric.md`
-- The output template is **Template B** in `references/output-templates.md`
-- Voice rules from `references/report-voice.md` apply to the audit memo too
-- The same rubric is used by `/self-audit` for self-critique
-
-## Adversarial Review Gate
-
-### Review criteria
-- [ ] **Evidence-backed scores:** Every scored dimension has at least one quoted
-  passage from the report as evidence. Unsupported score → REVISE.
-- [ ] **Re-run present:** Both replication (their inputs → engine) AND reverse-solve
-  (what their inputs require to be true) are present. Missing → REVISE.
-- [ ] **Severity discipline:** CRITICAL reserved for terminal growth > riskfree,
-  >100% share, double-counting. Not diluted to "I disagree." Inflated severity → REVISE.
-- [ ] **Verdict follows rubric:** Any CRITICAL → "Not reliable." HIGH only →
-  "Usable with adjustments." MEDIUM/LOW only → "Sound." Wrong verdict rule → REVISE.
-- [ ] **Steel-man present:** The critique first presents the report's thesis fairly
-  before attacking it. Straw-man → REVISE.
-- [ ] **Prose register:** Audit memo written in investor-facing prose, not a
-  checklist. Bullet-only memo → REVISE.
-
-### Common failure modes
-- Scores without quoted evidence ("the report lacks rigor")
-- Re-run skipped (engine not executed)
-- CRITICAL used for disagreements rather than fatal flaws
-- Verdict that doesn't match the findings table
-- Audit memo that's just a scorecard without prose
-
-### Verdict thresholds
-- **PASS:** Evidence-backed, re-run present, verdict matches findings, steel-man
-  included, prose-compliant.
-- **REVISE:** Missing evidence, skipped re-run, wrong verdict rule.
-- **BLOCK:** Audit of wrong report, fabricated quotes, or completely unsubstantiated.
-
-### Self-check (run before submitting to review)
-- [ ] Every scored dimension has quoted evidence from the report
-- [ ] Re-run results are present (replicate + reverse-solve)
-- [ ] CRITICAL findings block a "reliable" verdict
-- [ ] Audit memo is prose, not a checklist
-- [ ] Verdict is stated plainly
+- [ ] Every scored dimension cites quoted evidence from the audited report.
+- [ ] `ac run` replication and reverse-solve outputs are reported accurately.
+- [ ] Steel-man of the original thesis precedes critique; `CRITICAL` reserved for fatal flaws.
+- [ ] Verdict follows the rubric rule mechanically and memo is investor-facing prose.

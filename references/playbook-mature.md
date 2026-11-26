@@ -2,7 +2,7 @@
 
 How to value a business whose **growth is behind it** and whose worth lives in the
 **cash it returns**, not the cash it reinvests. The default FCFF engine
-(`scripts/dcf_valuation.py`) is the *right* engine here — but it is run inverted:
+(`ac run --archetype mature`, `analyst_collective.engine.dcf`) is the *right* engine here — but it is run inverted:
 low or negative growth, a high-but-fading margin, almost no reinvestment, and a
 terminal that decays rather than compounds. No single outside school owns this
 ground; the discipline that does is **capital allocation and cash return**, drawn
@@ -79,7 +79,7 @@ The value is **PV(near-term FCFF on a melting base) + PV(a small fading terminal
 with the payout judged on whether it is funded and whether buybacks are struck
 below intrinsic value. Make *that* the thesis, not the headline yield.
 
-## 4. Engine mapping → `dcf_valuation.py`
+## 4. Engine mapping → `ac run --archetype mature` (`analyst_collective.engine.dcf`)
 Same two-stage FCFF model as every non-financial archetype; the inputs encode
 decline:
 - `revenue_growth`: a **flat-to-negative** path, e.g.
@@ -99,9 +99,7 @@ decline:
   flows; `cash`/`debt` carry a heavier debt load against those flows.
 
 ```bash
-cd scripts
-python dcf_valuation.py ../templates/mature.example.json          # value/share, terminal share
-python dcf_valuation.py ../templates/mature.example.json --json   # for charts.py / programmatic use
+ac run <TICKER> --archetype mature --assumptions templates/mature.example.json
 ```
 
 The worked template reproduces **value/share ≈ $64.61 vs a ~$58 price** — modestly
@@ -228,7 +226,7 @@ buyback is value-accretive **only below intrinsic value**. Operational moves:
   obsolescing business "cheap" when the decline is accelerating and the margin is
   about to break. Cheapness is not a thesis; an honest decline rate is.
 
-> Worked template: `templates/mature.example.json` → `dcf_valuation.py`
+> Worked template: `templates/mature.example.json` → `ac run --archetype mature`
 > (≈ $64.61/share vs ~$58 price, terminal ≈ 47% of value — near-term cash dominates).
 > Classifier & other archetypes: `SKILL.md` (Mode A step 2). Voice & numbers ledger:
 > `references/report-voice.md`.

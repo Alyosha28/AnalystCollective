@@ -13,7 +13,7 @@ explicit story), then cross-check with the others.
 ## Lens 1 — Intrinsic DCF ("what is it worth?")
 - **Question:** What are the future cash flows worth today, given a defensible story?
 - **Method:** Story → four drivers → FCFF → discounted value. See
-  `methodology-damodaran.md`. Engine: `dcf_valuation.py`.
+  `methodology-damodaran.md`. Engine: `ac run` (`analyst_collective.engine.dcf`).
 - **Strength:** Forces an explicit, falsifiable story; immune to market mood.
 - **Blind spot:** Garbage-in-garbage-out; terminal value often dominates (be
   honest about what % of value is post-horizon).
@@ -23,7 +23,7 @@ explicit story), then cross-check with the others.
 - **Question:** What must the market believe to justify today's price?
 - **Method:** Hold all drivers at base case except one; solve for the value of
   that driver that makes intrinsic value = price. Then judge plausibility. Engine:
-  `reverse_dcf.py`.
+  `ac run --price <PRICE>` (`analyst_collective.engine.reverse_dcf`).
 - **Strength:** Sidesteps the "is my forecast right?" trap; turns the question
   into "are *these* expectations achievable?" — often far easier to falsify.
 - **Blind spot:** Single-variable solves can hide that the price needs *several*
@@ -35,7 +35,7 @@ explicit story), then cross-check with the others.
 ## Lens 3 — Relative valuation / comps ("what's the market paying for peers?")
 - **Question:** Cheap or dear *relative to* similar businesses right now?
 - **Method:** Peer-median multiples (EV/Sales, EV/EBITDA, P/E, PEG) applied to the
-  target's metrics. Engine: `comps.py`.
+  target's metrics. Engine: `ac run --comps <comps.json>` (`analyst_collective.engine.comps`).
 - **Strength:** Fast, market-grounded, good for sanity checks and for sectors
   where DCF inputs are unstable.
 - **Blind spot:** Inherits the market's mood — if the whole peer set is bubbly,
@@ -50,7 +50,7 @@ explicit story), then cross-check with the others.
   how likely is each?
 - **Method:** Build 2–4 internally-consistent scenarios (e.g., *AI dominance* /
   *base* / *competition compresses margins*), each a full set of drivers; value
-  each; probability-weight. The Monte Carlo (`monte_carlo.py`) is the continuous
+  each; probability-weight. The Monte Carlo (`analyst_collective.engine.monte_carlo`) is the continuous
   version — a distribution instead of discrete scenarios.
 - **Strength:** Captures structural uncertainty and path-dependence that a single
   DCF flattens; communicates the bull/bear cases honestly.

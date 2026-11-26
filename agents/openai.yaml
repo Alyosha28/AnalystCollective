@@ -1,8 +1,8 @@
 interface:
-  display_name: "Equity Research Analyst"
-  short_description: "Evidence-backed public-equity underwriting"
+  display_name: "AnalystCollective v2"
+  short_description: "Damodaran-method equity underwriting with zero-LLM `ac` CLI and 2-gate cross-model review"
   brand_color: "#17324D"
-  default_prompt: "Use $equity-research-analyst to underwrite this listed company with source lineage, readiness gates, valuation, and a decision-focused report."
+  default_prompt: "Use $equity-research-analyst to underwrite this US/HK/CN listed equity using the 6 cognitive skills (`underwrite-research`, `build-assumptions`, `write-report`, `type-b-review`, `critique-report`, `refresh-valuation`) and the `ac` CLI."
 
 policy:
   allow_implicit_invocation: true

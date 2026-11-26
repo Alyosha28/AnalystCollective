@@ -105,7 +105,7 @@ The six phases are:
 | Decline | Negative growth; compressing margins | How fast does it shrink and what's the floor? | Liquidation value; pace of decline; debt paydown |
 
 **Full detail in `references/methodology-lifecycle.md`.** The classification
-step (`skills/classify-archetype/SKILL.md`) now produces both a business-model
+step (`skills/underwrite-research/SKILL.md`) now produces both a business-model
 archetype AND a life-cycle phase. Both feed the driver estimates and the
 narrative structure of the report.
 
@@ -261,19 +261,19 @@ Document this as a named, separate overlay so it can be debated and adjusted.
 
 ---
 
-## 7. How the layers map to the engine
+## 7. How the layers map to the engine (`ac run` / `analyst_collective.engine`)
 
-| Layer / driver | Script |
+| Layer / driver | Module / CLI |
 |---|---|
-| Story 鈫?numbers DCF (drivers 1鈥?) | `scripts/dcf_valuation.py` |
-| Life-cycle phase calibration | `skills/classify-archetype/SKILL.md` 鈫?phase informs driver ranges, convergence timing, and terminal structure |
-| Uncertainty 鈫?distribution | `scripts/monte_carlo.py` |
-| "What has to be true" | `scripts/breakeven.py` |
-| "What's priced in" (expectations) | `scripts/reverse_dcf.py` |
-| Relative cross-check | `scripts/comps.py` |
-| Immutable assumptions model | `scripts/valuation_inputs.py` |
-| SOTP (holding companies) | `scripts/sotp.py` |
-| Financials valuation | `scripts/financial_valuation.py` |
+| Story -> numbers DCF (drivers 1-4) | `ac run` (`analyst_collective.engine.dcf`) |
+| Life-cycle phase calibration | `skills/underwrite-research/SKILL.md` -> phase informs driver ranges, convergence timing, and terminal structure |
+| Uncertainty -> distribution | `ac run` (`analyst_collective.engine.monte_carlo`) |
+| "What has to be true" | `ac run` (`analyst_collective.engine.breakeven`) |
+| "What's priced in" (expectations) | `ac run --price <PRICE>` (`analyst_collective.engine.reverse_dcf`) |
+| Relative cross-check | `ac run --comps <comps.json>` (`analyst_collective.engine.comps`) |
+| Immutable assumptions model | `analyst_collective.engine.inputs` |
+| SOTP (holding companies) | `ac run --archetype holding --sotp <sotp.json>` (`analyst_collective.engine.sotp`) |
+| Financials valuation | `ac run --archetype financials` (`analyst_collective.engine.financials`) |
 
 **Reference valuation ranges** (illustrative, from Damodaran's NVIDIA work 鈥?NOT
 current; always use live data and company-specific inputs):

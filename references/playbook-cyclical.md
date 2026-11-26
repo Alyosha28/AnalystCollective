@@ -2,7 +2,7 @@
 
 How to value a business whose earnings are a **derivative of a commodity price it does
 not set**: miners, steel, oil & gas E&P, chemicals, pulp & paper, memory chips,
-shipping, refiners. The FCFF engine is *right* here — the same `scripts/dcf_valuation.py`
+shipping, refiners. The FCFF engine is *right* here — the same `ac run --archetype cyclical` (`analyst_collective.engine.dcf` / `cyclical`)
 the default archetypes use — but it is lethal if fed **current** margins and **spot**
 revenue. The whole discipline is to feed it **through-cycle normalized** inputs. Embeds
 the school that owns cycle placement: **Ray Dalio on the economic machine and the
@@ -67,16 +67,14 @@ The thesis sentence is not a multiple; it is: *the normalized mid-cycle earnings
 discounted at a cost of capital that respects the volatility, is worth $X — and the
 price is embedding [peak / trough / mid] economics.*
 
-## 4. Engine mapping → `dcf_valuation.py` (normalized inputs)
+## 4. Engine mapping → `ac run --archetype cyclical` (normalized inputs)
 Reuse the FCFF engine unchanged; the discipline is entirely in the JSON. Set the
 operating-margin pair to the **through-cycle** margin so the glide converges on the
 *average*, not the peak, and build the revenue path from **price-deck × volume**, not
 spot:
 
 ```bash
-cd scripts
-python dcf_valuation.py ../templates/cyclical.freeport.json          # value/share, terminal share
-python dcf_valuation.py ../templates/cyclical.freeport.json --json    # for charts.py / programmatic use
+ac run <TICKER> --archetype cyclical --assumptions templates/cyclical.freeport.json
 ```
 
 Mapping for a commodity name (see `templates/cyclical.freeport.json`):
@@ -97,7 +95,7 @@ Worked anchor: those inputs reproduce **value/share ≈ $31.77 vs the ~$42 price
 The gap is the cycle: at $42 the market is paying for economics nearer the peak than the
 mid-cycle average the DCF assumes.
 
-**Reverse-DCF cross-check (the key one here).** Run `reverse_dcf.py` on the same name and
+**Reverse-DCF cross-check (the key one here).** Inspect `reverse_dcf.json` from `ac run --price <PRICE>` (`analyst_collective.engine.reverse_dcf` / `cyclical.solve_implied_normalized_price`) on the same name and
 ask the cyclical-specific question: *what margin / price does the current price imply, and
 is that a peak or a trough number?* If solving the market price back through the engine
 requires a margin at or above the historical peak (or a commodity price above the prior
@@ -150,7 +148,7 @@ change**:
   or geopolitical compliance costs.
 
 When that layer matters, read `references/strategic-value.md`, run
-`scripts/strategic_value.py`, and show the strategic value bridge. Do not bury the
+`ac run --strategic <strategic_input.json>`, and show the strategic value bridge. Do not bury the
 claim by raising terminal ROC or lowering WACC without explaining the transmission
 channel and the offsetting obligations.
 
@@ -217,7 +215,7 @@ is honest.** Keep it to that; do not drift into macro portfolio construction.
       demand, the report separates cycle normalization from regime-shift value using
       the strategic value bridge.
 - [ ] A **margin-of-safety band** is given around the normalized value (cyclicals deserve a
-      wide band — see `monte_carlo.py` over margin and the price deck).
+      wide band — see `mc.json` / `analyst_collective.engine.monte_carlo` over margin and the price deck).
 - [ ] The final report follows `references/publishing-contract.md`: it states the
       cycle position, current vs normalized vs peak/trough margin, price deck,
       cost-curve/capacity position, and reverse-DCF implied cycle point in the
@@ -236,6 +234,6 @@ is honest.** Keep it to that; do not drift into macro portfolio construction.
 - **Trough capitulation** — writing off a low-cost, well-financed producer on trough
   economics, the symmetric error to peak extrapolation and just as costly.
 
-> Worked template: `templates/cyclical.freeport.json` → `dcf_valuation.py` (the same FCFF
+> Worked template: `templates/cyclical.freeport.json` → `ac run --archetype cyclical` (the same FCFF
 > engine, fed normalized inputs). Classifier & other archetypes: `SKILL.md` (Mode A step 2).
 > Voice & numbers ledger: `references/report-voice.md`.

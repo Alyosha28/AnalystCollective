@@ -2,27 +2,19 @@
 
 Covers:
   - _deep_merge: scalar override, nested merge, immutability
-  - load_theme: child-overrides-parent inheritance order (the bug fix)
+  - load_theme: child-overrides-parent inheritance order
   - Circular inheritance detection
 """
 
-import sys
-import os
+from __future__ import annotations
+
 import tempfile
 from pathlib import Path
 
 import pytest
 
-# Make scripts/ importable
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+from analyst_collective.charts.theme import _deep_merge, load_theme
 
-import theme
-from theme import _deep_merge, load_theme
-
-
-# ---------------------------------------------------------------------------
-# _deep_merge unit tests
-# ---------------------------------------------------------------------------
 
 class TestDeepMerge:
     def test_scalar_override(self):
@@ -36,7 +28,7 @@ class TestDeepMerge:
         override = {"palette": {"accent": "#003A70"}}
         result = _deep_merge(base, override)
         assert result["palette"]["accent"] == "#003A70"
-        assert result["palette"]["ink"] == "#1A1A1A"  # unchanged
+        assert result["palette"]["ink"] == "#1A1A1A"
 
     def test_new_key_added(self):
         base = {"a": 1}
@@ -54,7 +46,7 @@ class TestDeepMerge:
         base = {"x": {"y": 1}}
         original = dict(base)
         _deep_merge(base, {"x": {"z": 2}})
-        assert base == original  # base untouched
+        assert base == original
 
     def test_empty_override_returns_copy(self):
         base = {"a": 1}
@@ -63,18 +55,9 @@ class TestDeepMerge:
         assert result is not base
 
 
-# ---------------------------------------------------------------------------
-# Theme loading + inheritance merge-order tests
-# ---------------------------------------------------------------------------
-
-def _write_theme(dir_, name, extends=None, **extra):
+def _write_theme(dir_: Path, name: str, extends: str | None = None, **extra) -> Path:
     """Write a minimal theme YAML file to *dir_*."""
-    content = {"name": name}
-    if extends:
-        content["extends"] = extends
-    content.update(extra)
     path = dir_ / f"{name}.yaml"
-    # Simple YAML output (avoids dependency for test)
     lines = [f"name: {name}"]
     if extends:
         lines.append(f"extends: {extends}")
@@ -99,11 +82,6 @@ class TestLoadTheme:
     """Theme loading with real YAML files in a temp directory."""
 
     def test_child_overrides_parent_accent(self):
-        """The core bug: goldman accent=#003A70 extends default accent=#002D72.
-
-        Before the fix, default was merged LAST and its accent=#002D72 won.
-        After the fix, goldman (child) merges LAST and #003A70 wins.
-        """
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
             _write_theme(d, "default", palette={"accent": "#002D72", "ink": "#1A1A1A"})
@@ -112,11 +90,7 @@ class TestLoadTheme:
             result = load_theme("goldman", themes_dir=d)
 
         assert result["name"] == "goldman"
-        assert result["palette"]["accent"] == "#003A70", (
-            f"Expected child (goldman) accent #003A70 to win, "
-            f"got {result['palette']['accent']}"
-        )
-        # Default's ink should still be inherited
+        assert result["palette"]["accent"] == "#003A70"
         assert result["palette"]["ink"] == "#1A1A1A"
 
     def test_default_loaded_directly(self):
@@ -129,7 +103,6 @@ class TestLoadTheme:
         assert result["palette"]["accent"] == "#002D72"
 
     def test_deep_merge_preserves_sibling_keys(self):
-        """child adds one key, parent's sibling keys survive."""
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
             _write_theme(d, "default", palette={"accent": "#002D72", "ink": "#111"})
@@ -142,7 +115,6 @@ class TestLoadTheme:
         assert result["palette"]["up"] == "#0F0"
 
     def test_three_level_chain(self):
-        """grandchild > child > default — grandchild wins."""
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
             _write_theme(d, "default", palette={"accent": "#000", "ink": "#111"})

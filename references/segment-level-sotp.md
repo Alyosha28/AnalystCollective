@@ -35,7 +35,7 @@
 ### 反例: 不要因为软件业务就归入 Holding-co
 
 软硬一体公司 (XPEV/NVDA/TSLA) 的 archetype 仍归 Default/Young/Cyclical (按生命周期)，
-但通过 `classify-archetype` 输出 `multi_segment: true` flag 触发 segment-level SOTP。
+但通过 `underwrite-research` 输出 `multi_segment: true` flag 触发 segment-level SOTP。
 **不要因为公司有软件业务就归入 Holding-co**——Holding-co 的本质是"运营业务 + 投资组合"，
 而软硬一体是"运营业务 A + 运营业务 B"。
 

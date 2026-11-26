@@ -4,7 +4,7 @@ When a company is an **operating business + a large investment portfolio**
 (Tencent, SoftBank, Naspers/Prosus, Berkshire-likes, many Asian conglomerates), a
 single whole-company DCF or P/E is the wrong tool — it blends businesses with
 different economics and double-counts or hides the portfolio. Use **sum-of-the-
-parts (SOTP)**. Engine: `scripts/sotp.py`.
+parts (SOTP)**. Engine: `ac run --archetype holding --sotp <sotp.json>` (`analyst_collective.engine.sotp`).
 
 ## The structure
 ```
@@ -19,7 +19,7 @@ per share = SOTP equity / shares  (then × FX to the listing currency)
 ## Rules that keep it honest
 1. **Value the core on operating cash flows ONLY.** Strip out share of associates'
    profits and investment gains from the DCF — those live in the portfolio leg, or
-   you double-count. (In `sotp.py`, run the core DCF with cash=debt=0 and use
+   you double-count. (In `analyst_collective.engine.sotp`, run the core DCF with cash=debt=0 and use
    `operating_asset_value`; add net cash + investments separately.)
 2. **Listed stakes at market**, optionally less a **tax-on-disposal haircut**
    (10–20%) if gains would be taxed on sale.

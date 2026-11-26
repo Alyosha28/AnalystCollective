@@ -87,7 +87,7 @@ When asked to *update* a prior report rather than build one from scratch:
 3. If a driver **breaks**, re-run the affected engine inputs, state the new value
    and the changed rating, and explain 鈥?in one paragraph 鈥?exactly what moved.
 4. Always show the price/multiple move since last time and re-test "what's priced
-   in" with `reverse_dcf.py` 鈥?the gap that mattered may have closed or widened.
+   in" with `ac run <TICKER> --price <CURRENT_PRICE>` (`reverse_dcf.json`) — the gap that mattered may have closed or widened.
 
 > A refresh is cheap and should be frequent; a full rebuild is expensive and rare.
 > Most of the investment relevance comes from disciplined refreshes that keep the

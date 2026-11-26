@@ -1,17 +1,20 @@
 # Research Package Contract
 
-`TICKER_research_package.json` is the sidecar that connects research evidence to
-model assumptions, readiness, disclosures, and final artifacts. The assumptions
-JSON remains a pure engine input; `_provenance_file` may point to this sidecar and
-is ignored by the loader.
+`coverage/<TICKER>/data/research_package.json` is the provenance sidecar that
+connects research evidence to model assumptions, readiness, disclosures, and
+final artifacts. `data/assumptions.json` remains a pure engine input;
+`_provenance_file` may point to this sidecar and is ignored by the engine loader.
 
 The portable schema is `templates/schemas/research-package.schema.json`. The
-enforced gate is:
+enforced zero-LLM CLI gate is:
 
 ```bash
-python scripts/validate_research_package.py TICKER_research_package.json \
-  --assumptions TICKER_assumptions.json
+ac sync-package <TICKER>
 ```
+
+(`ac fetch` seeds `research_package.json` from fetched data; `ac sync-package`
+registers/updates model assumptions from `data/assumptions.json` and runs
+`validate_package()` cross-checks.)
 
 ## Stable identity and market snapshot
 
@@ -25,12 +28,13 @@ Never fill an unknown date with today's date. Unknown is a readiness blocker, no
 an invitation to manufacture precision.
 
 Record a dated `risk_snapshot` with `risk_free_rate`, `as_of`, and source IDs.
-When a model contains `terminal_growth`, the validator checks it numerically
-against this snapshot; prose assurance alone does not satisfy the gate.
+When a model contains `terminal_growth`, `ac sync-package` and `ac release`
+check it numerically against this snapshot; prose assurance alone does not
+satisfy the gate.
 
 ## Source register
 
-Each source has a stable `source_id` and orthogonal fields:
+Each source has a stable `source_id` (`SRC-...`) and orthogonal fields:
 
 - `source_type`: filing, company presentation, regulatory data, market data,
   consensus provider, industry body, derived work, proxy, and so on;
@@ -48,7 +52,7 @@ be stored or described as `provider_consensus`.
 
 Every material model input records:
 
-- exact `input_path` matching the engine JSON;
+- exact `input_path` matching `data/assumptions.json`;
 - value, unit, and period/as-of date;
 - evidence label and stable `source_ids`;
 - basis and transformation;
@@ -91,5 +95,5 @@ facts. Placeholder fields block release.
 ## Artifact lineage
 
 When `artifacts` are registered, use paths relative to the package and SHA-256
-hashes. The validator checks file existence, hashes, and report source references.
-This makes the package reproducible without expanding the DCF input model.
+hashes. `ac sync-package` and `ac release` check file existence, SHA-256 hashes,
+and report `SRC-...` references automatically.

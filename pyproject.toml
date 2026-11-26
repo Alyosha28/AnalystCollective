@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "analyst-collective"
+version = "2.0.0"
+description = "Institutional equity research valuation, charting, and publishing toolkit"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+dependencies = []
+
+[project.optional-dependencies]
+data = ["yfinance", "akshare", "beautifulsoup4", "lxml"]
+charts = ["matplotlib", "numpy", "pyyaml"]
+pdf = ["markdown", "weasyprint", "playwright"]
+dev = ["pytest", "jsonschema"]
+all = ["analyst-collective[data,charts,pdf,dev]"]
+
+[project.scripts]
+ac = "analyst_collective.cli:main"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+analyst_collective = [
+    "charts/themes/*.yaml",
+    "publishing/assets/*.css",
+    "engine/*.json",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

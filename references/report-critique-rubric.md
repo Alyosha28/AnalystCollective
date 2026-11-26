@@ -55,8 +55,8 @@ Rate each **Pass / Weak / Fail** and attach evidence (quote + why).
 ---
 
 ## Step 3 — Re-run the numbers
-If the report supplies enough inputs, encode them in an `assumptions.json` and run
-`dcf_valuation.py`, then `reverse_dcf.py` and `breakeven.py`. Two high-value checks:
+If the report supplies enough inputs, encode them in `data/assumptions.json` and run
+`ac run <TICKER> --price <PRICE>` (`analyst_collective.engine.dcf`, `reverse_dcf`, `breakeven`). Two high-value checks:
 - **Replicate:** do their inputs actually produce their value? (Often they don't.)
 - **Reverse:** what do their inputs imply must be true, and is it? Solve for the
   price-implied growth/margin and judge plausibility.
